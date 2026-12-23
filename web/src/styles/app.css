@@ -21,6 +21,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .btn.stop { background: rgba(239, 68, 68, .14); border-color: rgba(248, 113, 113, .4); color: #fecaca; }
 .btn.stop:hover:not(:disabled) { background: rgba(239, 68, 68, .24); }
 
+.btn.busy { color: transparent; } /* after the colours above, which would show the text again */
+
 .phone { --bar-h: 0px; --dock-space: 0px; --ph-bg: #0d121c; --ph-card: #171e2c; }
 .phone body { background: var(--ph-bg); overscroll-behavior: none; }
 .phone .btn { min-height: 38px; }

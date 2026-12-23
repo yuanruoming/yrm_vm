@@ -7,7 +7,7 @@ import { useEscape } from '../lib/escape'
 import { isOn, STATES } from '../lib/format'
 import { isPhone } from '../lib/phone'
 import { toast } from '../lib/toast'
-import { normalize, problem, typeText } from '../lib/typing'
+import { MODIFIERS, normalize, problem, typeText } from '../lib/typing'
 import { findVm, host, mainAction, moreActions, run } from '../lib/vms'
 import ActionMenu from './ActionMenu.vue'
 import BaseModal from './BaseModal.vue'
@@ -96,21 +96,58 @@ watch(asking, (open) => {
   else focus()
 })
 
-async function send() {
+function send() {
   const value = normalize(text.value)
   if (!value) return
   error.value = problem(value)
   if (error.value) return
   asking.value = false
   text.value = ''
+  type(value)
+}
+
+async function type(value) {
   typing.value = true
   const to = rfb
-  const progress = toast.progress('Typing…')
-  const ok = await typeText(value, (...key) => to.sendKey(...key), () => rfb !== to || link.state !== 'connected')
+  let cancelled = false
+  const lost = () => rfb !== to || link.state !== 'connected'
+  // Short text is done before anyone could read this.
+  let progress = 0
+  const slow = setTimeout(() => {
+    progress = toast.progress('Typing…', { action: { label: 'Stop', fn: () => { cancelled = true } } })
+  }, 500)
+  const ok = await typeText(value, (...key) => to.sendKey(...key), () => cancelled || lost())
+  clearTimeout(slow)
   typing.value = false
-  if (ok) toast.success('Text sent', { replace: progress })
-  else toast.error('The connection was lost while typing', { replace: progress })
+  if (ok) progress && toast.success('Text sent', { replace: progress })
+  else if (!cancelled) toast.error('The connection was lost while typing', { replace: progress })
   focus()
+}
+
+// Ctrl+Shift+V types the clipboard, like in a terminal. Ctrl+V stays with the virtual
+// machine. A page on plain HTTP may not read the clipboard, but it may receive a paste:
+// the shortcut is let through while a hidden field has the cursor.
+const catcher = ref(null)
+let catching = 0
+function onKey(e) {
+  if (!e.ctrlKey || !e.shiftKey || e.altKey || e.code !== 'KeyV') return
+  e.stopPropagation()
+  if (e.repeat || !ready.value || typing.value) return e.preventDefault()
+  catcher.value.value = ''
+  catcher.value.focus()
+  clearTimeout(catching)
+  catching = setTimeout(focus, 500) // nothing to paste
+}
+function onPaste(e) {
+  e.preventDefault()
+  clearTimeout(catching)
+  focus()
+  const value = normalize(e.clipboardData?.getData('text/plain') || '')
+  if (!value || !ready.value || typing.value) return
+  const wrong = problem(value)
+  if (wrong) return toast.error(wrong)
+  for (const [keysym, code] of MODIFIERS) rfb.sendKey(keysym, code, false)
+  type(value)
 }
 
 const ready = computed(() => link.state === 'connected')
@@ -136,7 +173,8 @@ const menu = computed(() => vm.value ? [
       <button v-if="!isPhone" class="icon-btn" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="toggleFull"><Icon :name="full ? 'shrink' : 'expand'" :size="16" /></button>
       <ActionMenu :items="menu" />
     </header>
-    <div class="sv-body">
+    <div class="sv-body" @keydown.capture="onKey">
+      <textarea ref="catcher" class="sv-catcher" tabindex="-1" aria-hidden="true" @paste="onPaste"></textarea>
       <div ref="target" class="sv-screen" :class="{ hidden: !ready }"></div>
       <div v-if="!ready" class="sv-note">
         <template v-if="!on">
@@ -167,6 +205,7 @@ const menu = computed(() => vm.value ? [
 .sv-space { flex: 1; }
 .sv-head .seg { align-self: center; }
 .sv-body { position: relative; flex: 1; min-height: 0; }
+.sv-catcher { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .sv-screen { position: absolute; inset: 0; }
 .sv-screen.hidden { visibility: hidden; }
 .sv-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center; color: var(--c-text-2); }

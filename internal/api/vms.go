@@ -86,6 +86,17 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handlePicture serves a small picture of the screen, for the list.
+func (s *Server) handlePicture(w http.ResponseWriter, r *http.Request) {
+	data, err := s.host.Picture(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	_, _ = w.Write(data)
+}
+
 var upgrader = websocket.Upgrader{ReadBufferSize: 32 << 10, WriteBufferSize: 32 << 10, CheckOrigin: checkWSOrigin}
 
 // closeWith tells the page why; a control message holds 123 bytes of text.

@@ -82,10 +82,15 @@ const ACTIONS = {
   start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running' },
   resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running' },
   shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), ignored: 'did not shut down. Use Force Off if it hangs.' },
-  restart: { doing: 'Restarting', done: 'was asked to restart', failed: 'restart' },
+  restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, ignored: 'did not restart. Use Force Restart if it hangs.' },
+  reset: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots },
   off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm) },
 }
-const PATIENCE = 60 * 1000 // for a system to shut down
+const FORCED = {
+  off: { title: 'Force off?', message: (name) => `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`, confirmText: 'Force Off' },
+  reset: { title: 'Force restart?', message: (name) => `"${name}" restarts at once, like the reset button. Unsaved work in it is lost.`, confirmText: 'Force Restart' },
+}
+const PATIENCE = 60 * 1000 // for a system to react
 
 function reached(id, until) {
   return new Promise((resolve) => {
@@ -107,21 +112,18 @@ function reached(id, until) {
 export async function run(vm, action) {
   const { id, name } = vm
   const a = ACTIONS[action]
-  if (action === 'off' && !(await confirmDialog({
-    title: 'Force off?',
-    message: `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`,
-    confirmText: 'Force Off',
-    danger: true,
-  }))) return
-  // Force Off must work while a shutdown is still waited for.
-  if (host.busy[id] && action !== 'off') return
+  const forced = FORCED[action]
+  if (forced && !(await confirmDialog({ ...forced, message: forced.message(name), danger: true }))) return
+  // Forcing must work while a shutdown is still waited for.
+  if (host.busy[id] && !forced) return
+  const before = { boots: findVm(id)?.boots ?? 0 }
   host.busy[id] = action
   const progress = toast.progress(`${a.doing} ${name}…`, { name })
   const mine = () => host.busy[id] === action
   try {
     await apiFetch(`/api/vms/${id}/${action}`, { method: 'POST' })
-    const ok = !a.until || await reached(id, a.until)
-    if (!mine()) toast.dismiss(progress) // Force Off took over and reports the result
+    const ok = !a.until || await reached(id, (now) => a.until(now, before))
+    if (!mine()) toast.dismiss(progress) // a forced action took over and reports the result
     else if (ok) toast.success(`${name} ${a.done}`, { name, replace: progress })
     else toast.error(`${name} ${a.ignored || 'takes unusually long'}`, { name, replace: progress })
   } catch (e) {
@@ -142,6 +144,7 @@ export function moreActions(vm) {
   return [
     { label: 'Restart', icon: 'restart', disabled: vm.state !== 'running' || !!host.busy[vm.id], action: () => run(vm, 'restart') },
     { sep: true },
+    { label: 'Force Restart', icon: 'restart', danger: true, disabled: !isOn(vm), action: () => run(vm, 'reset') },
     { label: 'Force Off', icon: 'power', danger: true, disabled: !isOn(vm), action: () => run(vm, 'off') },
   ]
 }

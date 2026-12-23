@@ -24,6 +24,9 @@ export function keyFor(char) {
   return null
 }
 
+// Keys that may still be held down when a paste shortcut starts the typing.
+export const MODIFIERS = [[0xffe3, 'ControlLeft'], [0xffe4, 'ControlRight'], [0xffe1, 'ShiftLeft'], [0xffe2, 'ShiftRight']]
+
 export const normalize = (text) => text.replace(/\r\n?/g, '\n')
 
 // Says what is wrong with the text, or ''.

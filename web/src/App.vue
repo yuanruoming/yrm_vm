@@ -51,7 +51,7 @@ const reload = () => location.reload()
       <p v-else-if="host.error" class="note bad">{{ host.error }}</p>
       <p v-else-if="host.updated" class="note"><span>A new version is ready</span><button class="btn small primary" @click="reload">Reload</button></p>
       <div class="list" :class="{ stale: host.offline || host.error }">
-        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" @open="viewed = vm.id" />
+        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" :live="!viewed" @open="viewed = vm.id" />
         <p v-if="host.loaded && !host.error && !host.vms.length" class="empty">No virtual machines yet</p>
       </div>
     </main>

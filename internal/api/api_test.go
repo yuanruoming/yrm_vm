@@ -72,6 +72,8 @@ func (f *fakeHost) Screen(string) (net.Conn, error) {
 	return a, nil
 }
 
+func (f *fakeHost) Picture(string) ([]byte, error) { return []byte("jpeg"), nil }
+
 type client struct {
 	t    *testing.T
 	base string
@@ -144,6 +146,9 @@ func TestNeedsSignIn(t *testing.T) {
 	}
 	if code := stranger.do("GET", "/api/events", nil, nil); code != 401 {
 		t.Errorf("events: %d", code)
+	}
+	if code := stranger.do("GET", "/api/vms/a/picture", nil, nil); code != 401 {
+		t.Errorf("picture: %d", code)
 	}
 	if _, res, err := stranger.dial("/api/vms/a/screen", ""); err == nil || res.StatusCode != 401 {
 		t.Error("the screen opened without signing in")

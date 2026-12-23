@@ -26,6 +26,7 @@ type Host interface {
 	List() ([]virt.VM, error)
 	Do(id, action string) error
 	Screen(id string) (net.Conn, error)
+	Picture(id string) ([]byte, error)
 }
 
 // Server holds the dependencies of the handlers.
@@ -66,6 +67,7 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 			p.Get("/events", s.handleEvents)
 			p.Post("/vms/{id}/{action}", s.handleAction)
 			p.Get("/vms/{id}/screen", s.handleScreen)
+			p.Get("/vms/{id}/picture", s.handlePicture)
 		})
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not found")

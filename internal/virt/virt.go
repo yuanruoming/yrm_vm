@@ -39,6 +39,7 @@ type VM struct {
 	CPUs   int     `json:"cpus"`
 	Memory int64   `json:"memory"` // bytes
 	Load   float64 `json:"load"`   // CPU use in percent of its own CPUs, 0 until measured
+	Boots  int     `json:"boots"`  // restarts seen so far: tells that a restart really happened
 }
 
 // Host is the connection to libvirt. It is opened when needed and again after libvirt restarted.
@@ -51,6 +52,10 @@ type Host struct {
 
 	loadMu sync.Mutex
 	last   map[string]sample
+	boots  map[string]int
+
+	picMu    sync.Mutex
+	pictures map[string]picture
 }
 
 // sample is the CPU time a virtual machine had used at a moment.
@@ -62,7 +67,7 @@ type sample struct {
 
 // New returns a host. changed is called whenever a virtual machine starts, stops, and so on.
 func New(socket string, changed func()) *Host {
-	return &Host{socket: socket, changed: changed, last: map[string]sample{}}
+	return &Host{socket: socket, changed: changed, last: map[string]sample{}, boots: map[string]int{}, pictures: map[string]picture{}}
 }
 
 func (h *Host) connect() (*libvirt.Libvirt, error) {
@@ -82,6 +87,7 @@ func (h *Host) connect() (*libvirt.Libvirt, error) {
 		log.Printf("[libvirt] no events, changes show up a little later: %v", err)
 		return l, nil
 	}
+	h.countBoots(l)
 	go func() {
 		for range events {
 			h.changed()
@@ -90,6 +96,25 @@ func (h *Host) connect() (*libvirt.Libvirt, error) {
 		h.changed()
 	}()
 	return l, nil
+}
+
+// countBoots notices when a virtual machine restarts: it stays "running" all the while.
+func (h *Host) countBoots(l *libvirt.Libvirt) {
+	events, err := l.SubscribeEvents(context.Background(), libvirt.DomainEventIDReboot, nil)
+	if err != nil {
+		log.Printf("[libvirt] restarts cannot be noticed: %v", err)
+		return
+	}
+	go func() {
+		for e := range events {
+			if m, ok := e.(*libvirt.DomainEventCallbackRebootMsg); ok {
+				h.loadMu.Lock()
+				h.boots[hex.EncodeToString(m.Msg.Dom.UUID[:])]++
+				h.loadMu.Unlock()
+				h.changed()
+			}
+		}
+	}()
 }
 
 // Version of libvirt, e.g. "11.3.0".
@@ -126,6 +151,9 @@ func (h *Host) List() ([]VM, error) {
 		seen[id] = true
 		vm := VM{ID: id, Name: d.Name, State: stateName(state), CPUs: int(cpus), Memory: int64(maxMem) << 10}
 		vm.Load = h.load(id, vm.State != Off && vm.State != Crashed, vm.CPUs, used, time.Now())
+		h.loadMu.Lock()
+		vm.Boots = h.boots[id]
+		h.loadMu.Unlock()
 		list = append(list, vm)
 	}
 	h.forget(seen)
@@ -200,7 +228,7 @@ func (h *Host) find(id string) (*libvirt.Libvirt, libvirt.Domain, error) {
 }
 
 // Do starts, stops or restarts a virtual machine. shutdown and restart only ask the system
-// inside, which may ignore it; off is like pulling the plug.
+// inside, which may ignore it; off is like pulling the plug, reset like the button on the case.
 func (h *Host) Do(id, action string) error {
 	l, d, err := h.find(id)
 	if err != nil {
@@ -215,6 +243,8 @@ func (h *Host) Do(id, action string) error {
 		return l.DomainShutdown(d)
 	case "restart":
 		return l.DomainReboot(d, 0)
+	case "reset":
+		return l.DomainReset(d, 0)
 	case "off":
 		return l.DomainDestroy(d)
 	}
