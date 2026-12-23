@@ -31,15 +31,20 @@ var (
 	ErrAction   = errors.New("unknown action")
 )
 
-// VM is one virtual machine.
+// VM is one virtual machine. Everything that is measured is 0 while it is off.
 type VM struct {
-	ID     string  `json:"id"`
-	Name   string  `json:"name"`
-	State  string  `json:"state"`
-	CPUs   int     `json:"cpus"`
-	Memory int64   `json:"memory"` // bytes
-	Load   float64 `json:"load"`   // CPU use in percent of its own CPUs, 0 until measured
-	Boots  int     `json:"boots"`  // restarts seen so far: tells that a restart really happened
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	State      string  `json:"state"`
+	Boots      int     `json:"boots"` // restarts seen so far: tells that a restart really happened
+	CPUs       int     `json:"cpus"`
+	Load       float64 `json:"load"`   // percent of its own CPUs
+	Memory     int64   `json:"memory"` // bytes, like all sizes
+	MemoryUsed int64   `json:"memoryUsed"`
+	Disk       int64   `json:"disk"`
+	DiskUsed   int64   `json:"diskUsed"` // on the host, also while it is off
+	Down       int64   `json:"down"`     // bytes per second
+	Up         int64   `json:"up"`
 }
 
 // Host is the connection to libvirt. It is opened when needed and again after libvirt restarted.
@@ -54,6 +59,7 @@ type Host struct {
 	loadMu sync.Mutex
 	last   map[string]sample
 	boots  map[string]int
+	polled map[string]int32 // running machines that were asked to report their memory
 
 	poolMu   sync.Mutex
 	createMu sync.Mutex // also while deleting
@@ -62,16 +68,9 @@ type Host struct {
 	pictures map[string]picture
 }
 
-// sample is the CPU time a virtual machine had used at a moment.
-type sample struct {
-	at   time.Time
-	used uint64 // nanoseconds
-	load float64
-}
-
 // New returns a host. isoDir is the folder on the host with the ISOs. changed is called whenever a virtual machine starts, stops, and so on.
 func New(socket, isoDir string, changed func()) *Host {
-	return &Host{socket: socket, isoDir: isoDir, changed: changed, last: map[string]sample{}, boots: map[string]int{}, pictures: map[string]picture{}}
+	return &Host{socket: socket, isoDir: isoDir, changed: changed, last: map[string]sample{}, boots: map[string]int{}, polled: map[string]int32{}, pictures: map[string]picture{}}
 }
 
 func (h *Host) connect() (*libvirt.Libvirt, error) {
@@ -144,6 +143,7 @@ func (h *Host) List() ([]VM, error) {
 	if err != nil {
 		return nil, err
 	}
+	stats := h.stats(l, doms)
 	list := make([]VM, 0, len(doms))
 	seen := map[string]bool{}
 	for _, d := range doms {
@@ -154,7 +154,16 @@ func (h *Host) List() ([]VM, error) {
 		id := hex.EncodeToString(d.UUID[:])
 		seen[id] = true
 		vm := VM{ID: id, Name: d.Name, State: stateName(state), CPUs: int(cpus), Memory: int64(maxMem) << 10}
-		vm.Load = h.load(id, vm.State != Off && vm.State != Crashed, vm.CPUs, used, time.Now())
+		on := vm.State != Off && vm.State != Crashed
+		st := stats[id]
+		vm.Disk, vm.DiskUsed = st.disk, st.diskUsed
+		if on {
+			vm.MemoryUsed = min(st.memoryUsed, vm.Memory)
+			h.reportMemory(l, d, id)
+		}
+		st.cpu = used
+		r := h.measure(id, on, vm.CPUs, st.counters, time.Now())
+		vm.Load, vm.Down, vm.Up = r.load, r.down, r.up
 		h.loadMu.Lock()
 		vm.Boots = h.boots[id]
 		h.loadMu.Unlock()
@@ -177,30 +186,6 @@ func stateName(s uint8) string {
 		return Crashed
 	}
 	return Off
-}
-
-// load compares with the previous measurement. Asked again within a second it repeats the
-// last answer: over such a short time the result would jump.
-func (h *Host) load(id string, on bool, cpus int, used uint64, now time.Time) float64 {
-	h.loadMu.Lock()
-	defer h.loadMu.Unlock()
-	if !on || cpus < 1 {
-		delete(h.last, id)
-		return 0
-	}
-	old, ok := h.last[id]
-	if ok && used >= old.used {
-		passed := now.Sub(old.at)
-		if passed < time.Second {
-			return old.load
-		}
-		percent := float64(used-old.used) / float64(passed) / float64(cpus) * 100
-		old.load = float64(int(min(percent, 100)*10+0.5)) / 10
-	} else {
-		old.load = 0
-	}
-	h.last[id] = sample{at: now, used: used, load: old.load}
-	return old.load
 }
 
 func (h *Host) forget(seen map[string]bool) {

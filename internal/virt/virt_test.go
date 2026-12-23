@@ -3,6 +3,8 @@ package virt
 import (
 	"testing"
 	"time"
+
+	"github.com/digitalocean/go-libvirt"
 )
 
 func TestFindScreen(t *testing.T) {
@@ -25,29 +27,48 @@ func TestFindScreen(t *testing.T) {
 	}
 }
 
-func TestLoad(t *testing.T) {
+func TestMeasure(t *testing.T) {
 	h := New("", "", func() {})
 	t0 := time.Now()
 	sec := uint64(time.Second)
 	for i, c := range []struct {
 		after time.Duration
-		used  uint64
+		now   counters
 		on    bool
-		want  float64
+		want  rates
 	}{
-		{0, 10 * sec, true, 0},                // nothing to compare with
-		{2 * time.Second, 12 * sec, true, 50}, // 2 of 4 CPU seconds
-		{2500 * time.Millisecond, 12 * sec, true, 50},
-		{4 * time.Second, 30 * sec, true, 100},
-		{6 * time.Second, 1 * sec, true, 0}, // restarted
-		{7 * time.Second, 0, false, 0},
+		{0, counters{cpu: 10 * sec, rx: 1000, tx: 500}, true, rates{}}, // nothing to compare with
+		{2 * time.Second, counters{cpu: 12 * sec, rx: 5000, tx: 500}, true, rates{50, 2000, 0}},
+		{2500 * time.Millisecond, counters{cpu: 12 * sec, rx: 5000, tx: 500}, true, rates{50, 2000, 0}},
+		{4 * time.Second, counters{cpu: 30 * sec, rx: 5000, tx: 2500}, true, rates{100, 0, 1000}},
+		{6 * time.Second, counters{cpu: 1 * sec}, true, rates{}}, // started again
+		{7 * time.Second, counters{}, false, rates{}},
 	} {
-		if got := h.load("a", c.on, 2, c.used, t0.Add(c.after)); got != c.want {
+		if got := h.measure("a", c.on, 2, c.now, t0.Add(c.after)); got != c.want {
 			t.Errorf("step %d: %v, want %v", i, got, c.want)
 		}
 	}
 	if len(h.last) != 0 {
 		t.Error("a stopped machine is still measured")
+	}
+}
+
+func TestReadStats(t *testing.T) {
+	num := func(field string, v uint64) libvirt.TypedParam {
+		return libvirt.TypedParam{Field: field, Value: *libvirt.NewTypedParamValueUllong(v)}
+	}
+	text := func(field, v string) libvirt.TypedParam {
+		return libvirt.TypedParam{Field: field, Value: *libvirt.NewTypedParamValueString(v)}
+	}
+	got := readStats([]libvirt.TypedParam{
+		num("balloon.available", 1000), num("balloon.usable", 600), num("balloon.unused", 100),
+		num("net.0.rx.bytes", 7), num("net.0.tx.bytes", 3), num("net.1.rx.bytes", 1),
+		text("block.0.path", "/d/a.qcow2"), num("block.0.allocation", 5), num("block.0.capacity", 50),
+		text("block.1.path", "/iso/x.ISO"), num("block.1.allocation", 9), num("block.1.capacity", 9),
+	})
+	want := usage{counters: counters{rx: 8, tx: 3}, memoryUsed: 400 << 10, disk: 50, diskUsed: 5}
+	if got != want {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 }
 

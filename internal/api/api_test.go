@@ -287,3 +287,16 @@ func TestScreen(t *testing.T) {
 		t.Errorf("echo: %q %v", data, err)
 	}
 }
+
+func TestFrameAncestors(t *testing.T) {
+	for list, want := range map[string]string{
+		"":                                      "",
+		"http://10.0.0.2:10443/":                " http://10.0.0.2:10443",
+		"https://a.example, http://b.example:1": " https://a.example http://b.example:1",
+		"* http://* a.example javascript:x http://a;script-src": "",
+	} {
+		if got := readFrameAncestors(list); got != want {
+			t.Errorf("%q = %q, want %q", list, got, want)
+		}
+	}
+}

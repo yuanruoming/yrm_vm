@@ -139,7 +139,24 @@ func checkWSOrigin(r *http.Request) bool {
 	return false
 }
 
-const appCSP = "default-src 'self'; " +
+// frameAncestors are other addresses that may show the panel in a window, such as YRM
+// Docker: FRAME_ANCESTORS, separated by spaces or commas.
+var frameAncestors = readFrameAncestors(os.Getenv("FRAME_ANCESTORS"))
+
+func readFrameAncestors(list string) string {
+	out := ""
+	for _, a := range strings.FieldsFunc(list, func(r rune) bool { return r == ' ' || r == ',' }) {
+		u, err := url.Parse(a)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.ContainsAny(u.Host, "*;'\"") {
+			log.Printf("[security] ignoring invalid FRAME_ANCESTORS entry %q", a)
+			continue
+		}
+		out += " " + u.Scheme + "://" + u.Host
+	}
+	return out
+}
+
+var appCSP = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; " +
@@ -147,14 +164,16 @@ const appCSP = "default-src 'self'; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +
 	"form-action 'self'; " +
-	"frame-ancestors 'self'"
+	"frame-ancestors 'self'" + frameAncestors
 
 // securityHeaders adds defensive response headers to every response.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "SAMEORIGIN")
+		if frameAncestors == "" {
+			h.Set("X-Frame-Options", "SAMEORIGIN") // cannot name other addresses
+		}
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", appCSP)
 		if strings.HasPrefix(r.URL.Path, "/api/") {

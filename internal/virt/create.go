@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -59,20 +60,31 @@ type Spec struct {
 	Name    string `json:"name"`
 	ISO     string `json:"iso"`
 	CPUs    int    `json:"cpus"`
-	Memory  int64  `json:"memory"` // bytes
-	Disk    int64  `json:"disk"`   // bytes
+	Memory  int64  `json:"memory"`  // bytes
+	Disk    int64  `json:"disk"`    // bytes
 	Network string `json:"network"` // an ID from the options, "bridge:br0" or ""
 }
 
 // Prepare creates the folder for the ISOs, so that it is there to put files into.
 func (h *Host) Prepare() {
 	l, err := h.connect()
-	if err == nil && h.isoDir != "" {
+	if err == nil && h.isoDir != "" && h.checkISODir() == nil {
 		_, err = h.pool(l, h.isoDir, "yrm_vm_iso")
 	}
 	if err != nil {
 		log.Printf("[iso] %v", err)
 	}
+}
+
+// checkISODir also catches ${PWD}/iso when PWD was empty: that would be /iso on the host.
+func (h *Host) checkISODir() error {
+	switch {
+	case h.isoDir == "":
+		return errors.New("ISO_DIR is not set in the compose file")
+	case !path.IsAbs(h.isoDir) || path.Dir(h.isoDir) == "/":
+		return fmt.Errorf("ISO_DIR must be the full path of a folder on the host, not %s", h.isoDir)
+	}
+	return nil
 }
 
 // pool returns the running storage pool of a folder with its current content. The folder is
@@ -87,8 +99,7 @@ func (h *Host) pool(l *libvirt.Libvirt, dir, name string) (libvirt.StoragePool, 
 	var pool libvirt.StoragePool
 	found := false
 	for _, p := range pools {
-		path := poolPath(l, p)
-		if path == dir {
+		if poolPath(l, p) == dir {
 			pool, found = p, true
 			break
 		}
@@ -136,8 +147,8 @@ func poolPath(l *libvirt.Libvirt, p libvirt.StoragePool) string {
 }
 
 func (h *Host) isos(l *libvirt.Libvirt) ([]ISO, error) {
-	if h.isoDir == "" {
-		return nil, errors.New("ISO_DIR is not set in the compose file")
+	if err := h.checkISODir(); err != nil {
+		return nil, err
 	}
 	pool, err := h.pool(l, h.isoDir, "yrm_vm_iso")
 	if err != nil {

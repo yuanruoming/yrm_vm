@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { isOn, memory, STATES } from '../lib/format'
+import { isOn, memory, rate, STATES, usage } from '../lib/format'
 import { openContextMenu } from '../lib/menu'
 import { onScreen } from '../lib/phone'
 import { host, mainAction, moreActions, remove, run } from '../lib/vms'
@@ -51,38 +51,49 @@ const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: 
 </script>
 <template>
   <article class="vm" :class="{ on }" @click="on && emit('open')" @contextmenu="openContextMenu($event, [connectItem, mainItem, ...more])">
-    <span class="vm-screen"><img v-if="picture" :src="picture" alt="" /><Icon v-else name="window" :size="20" /></span>
-    <div class="vm-meta">
-      <div class="vm-title"><span class="vm-name">{{ vm.name }}</span><span class="pill" :class="vm.state"><i></i>{{ STATES[vm.state] }}</span></div>
-      <div class="vm-sub">{{ vm.cpus }} CPU · {{ memory(vm.memory) }} memory</div>
-    </div>
-    <span class="vm-load">{{ on ? `${vm.load.toFixed(1)}%` : '—' }}</span>
-    <div class="vm-actions" @click.stop>
-      <button class="btn primary" :disabled="!on" @click="emit('open')"><Icon name="window" :size="13" />Connect</button>
-      <button class="btn main" :class="[main.cls, { busy }]" :disabled="busy" @click="run(vm, main.action)"><Icon :name="main.icon" :size="12" />{{ main.label }}</button>
-      <ActionMenu :items="more" />
-    </div>
+    <header class="vm-head">
+      <span class="vm-screen"><img v-if="picture" :src="picture" alt="" /><Icon v-else name="window" :size="20" /></span>
+      <span class="vm-name">{{ vm.name }}</span>
+      <span class="pill" :class="vm.state"><i></i>{{ STATES[vm.state] }}</span>
+      <div class="vm-actions" @click.stop>
+        <button class="btn primary" :disabled="!on" @click="emit('open')"><Icon name="window" :size="13" />Connect</button>
+        <button class="btn main" :class="[main.cls, { busy }]" :disabled="busy" @click="run(vm, main.action)"><Icon :name="main.icon" :size="12" />{{ main.label }}</button>
+        <ActionMenu :items="more" />
+      </div>
+    </header>
+    <dl class="vm-stats">
+      <div><dt>CPU</dt><dd>{{ on ? vm.load.toFixed(1) : 0 }}% <em>of {{ vm.cpus }} {{ vm.cpus === 1 ? 'CPU' : 'CPUs' }}</em></dd></div>
+      <div><dt>Memory</dt><dd>{{ on && !vm.memoryUsed ? memory(vm.memory) : usage(vm.memoryUsed, vm.memory) }}</dd></div>
+      <div><dt>Disk</dt><dd>{{ vm.disk ? usage(vm.diskUsed, vm.disk) : 'None' }}</dd></div>
+      <div><dt>Network</dt><dd class="vm-net"><span><b class="up">↑</b>{{ rate(vm.up) }}</span><span><b class="down">↓</b>{{ rate(vm.down) }}</span></dd></div>
+    </dl>
   </article>
 </template>
 <style scoped>
-.vm { display: flex; align-items: center; gap: 14px; padding: 12px 16px 12px 12px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: rgba(20, 25, 38, .72); transition: background .12s ease; }
+.vm { border: 1px solid var(--c-border); border-radius: var(--r-lg); background: rgba(20, 25, 38, .72); overflow: hidden; transition: border-color .12s ease; }
 .vm.on { cursor: pointer; }
-.vm:hover { background: rgba(32, 39, 56, .8); }
-.vm-screen { width: 112px; height: 70px; flex: none; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--c-border); border-radius: 9px; background: #06080d; color: var(--c-text-3); }
+.vm:hover { border-color: var(--c-border-strong); }
+.vm-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; background: rgba(255, 255, 255, .035); }
+.vm-screen { width: 96px; height: 60px; flex: none; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--c-border); border-radius: 9px; background: #06080d; color: var(--c-text-3); }
 .vm-screen img { width: 100%; height: 100%; object-fit: contain; }
-.vm-meta { flex: 1; min-width: 0; }
-.vm-title { display: flex; align-items: center; gap: 8px; }
-.vm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
-.vm-sub { margin-top: 3px; font-size: 12px; color: var(--c-text-3); }
-.vm-load { width: 56px; flex: none; text-align: right; font-size: 12.5px; color: var(--c-text-2); font-variant-numeric: tabular-nums; }
-.vm-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+.vm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.vm-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex: none; }
 .vm-actions .btn { height: 32px; padding: 0 13px; }
 .vm-actions .main { width: 112px; }
 .vm-actions :deep(.am-btn) { width: 34px; height: 32px; }
-.phone .vm { flex-wrap: wrap; gap: 12px; padding: 14px; border: 0; border-radius: 18px; background: var(--ph-card); }
+.vm-stats { display: grid; grid-template-columns: repeat(3, 1fr) 1.3fr; gap: 12px; padding: 12px 16px 13px; border-top: 1px solid var(--c-border); font-variant-numeric: tabular-nums; }
+.vm-stats dt { font-size: 12px; color: var(--c-text-3); }
+.vm-stats dd { margin-top: 4px; font-size: 13px; color: var(--c-text); white-space: nowrap; }
+.vm-stats em { font-style: normal; font-size: 12px; color: var(--c-text-3); }
+.vm-net { display: grid; grid-template-columns: 1fr 1fr; }
+.vm-net b { margin-right: 5px; }
+.vm-net .up { color: var(--c-accent-text); }
+.vm-net .down { color: var(--c-success-text); }
+.phone .vm { border: 0; border-radius: 18px; background: var(--ph-card); }
+.phone .vm-head { flex-wrap: wrap; }
 .phone .vm-screen { width: 84px; height: 53px; }
-.phone .vm-load { width: auto; }
 .phone .vm-actions { width: 100%; }
 .phone .vm-actions .btn { flex: 1; width: auto; height: 40px; }
 .phone .vm-actions :deep(.am-btn) { width: 44px; height: 40px; }
+.phone .vm-stats { grid-template-columns: 1fr 1fr; }
 </style>

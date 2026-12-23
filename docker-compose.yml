@@ -15,8 +15,11 @@ services:
       - "0.0.0.0:10445:10445"
     environment:
       TZ: Asia/Kuala_Lumpur
-      # Put ISO files into this folder. The full path on the host, next to this file.
-      ISO_DIR: /docker/yrm_vm/iso
+      # Put ISO files into the folder "iso" next to this file. libvirt needs its full path,
+      # so "./iso" does not work here.
+      ISO_DIR: ${PWD}/iso
+      # Addresses that may show this panel in a window, such as YRM Docker:
+      # FRAME_ANCESTORS: http://<server IP>:10443
       # Only if the reverse proxy runs on another machine:
       # TRUSTED_PROXIES: <proxy IP>
     volumes:
