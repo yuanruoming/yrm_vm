@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+probe/web/app.js
+probe/yrm_vm_probe
+*.exe
+.DS_Store
+Thumbs.db
+.vscode/
+CLAUDE.md

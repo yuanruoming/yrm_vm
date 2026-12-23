@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <title>YRM VM probe</title>
+  </head>
+  <body>
+    <h1>YRM VM probe</h1>
+    <p id="status">Connecting to libvirt…</p>
+    <div id="vms"></div>
+    <div id="bar" hidden><span id="name"></span><button id="cad">Ctrl+Alt+Del</button><button id="close">Disconnect</button></div>
+    <div id="screen"></div>
+    <h2>Events</h2>
+    <pre id="events"></pre>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
