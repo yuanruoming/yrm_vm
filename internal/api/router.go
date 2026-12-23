@@ -27,6 +27,10 @@ type Host interface {
 	Do(id, action string) error
 	Screen(id string) (net.Conn, error)
 	Picture(id string) ([]byte, error)
+	Options() (virt.Options, error)
+	Create(virt.Spec) (id string, err error)
+	Disks(id string) ([]virt.Disk, error)
+	Delete(id string, confirmed []string) error
 }
 
 // Server holds the dependencies of the handlers.
@@ -65,6 +69,10 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 			p.Post("/auth/logout-all", s.handleLogoutAll)
 
 			p.Get("/events", s.handleEvents)
+			p.Get("/options", s.handleOptions)
+			p.Post("/vms", s.handleCreate)
+			p.Get("/vms/{id}/disks", s.handleDisks)
+			p.Delete("/vms/{id}", s.handleDelete)
 			p.Post("/vms/{id}/{action}", s.handleAction)
 			p.Get("/vms/{id}/screen", s.handleScreen)
 			p.Get("/vms/{id}/picture", s.handlePicture)

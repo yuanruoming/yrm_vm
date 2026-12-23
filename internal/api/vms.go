@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -73,17 +74,52 @@ func (s *Server) watch() {
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	id, action := chi.URLParam(r, "id"), chi.URLParam(r, "action")
-	err := s.host.Do(id, action)
+	s.answer(w, action+" "+id, map[string]bool{"ok": true}, s.host.Do(id, action))
+}
+
+// answer sends the result of something that was asked of libvirt.
+func (s *Server) answer(w http.ResponseWriter, what string, result any, err error) {
+	var invalid virt.Invalid
 	switch {
 	case errors.Is(err, virt.ErrNotFound), errors.Is(err, virt.ErrAction):
 		writeError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusBadRequest, err.Error())
 	case err != nil:
-		log.Printf("[vm] %s %s: %v", action, id, err)
+		log.Printf("[vm] %s: %v", what, err)
 		writeError(w, http.StatusBadGateway, err.Error())
 	default:
 		s.refresh()
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusOK, result)
 	}
+}
+
+func (s *Server) handleOptions(w http.ResponseWriter, _ *http.Request) {
+	o, err := s.host.Options()
+	s.answer(w, "options", o, err)
+}
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var spec virt.Spec
+	if !readJSON(w, r, 64<<10, &spec) {
+		return
+	}
+	id, err := s.host.Create(spec)
+	s.answer(w, "create "+strconv.Quote(spec.Name), map[string]string{"id": id}, err)
+}
+
+func (s *Server) handleDisks(w http.ResponseWriter, r *http.Request) {
+	disks, err := s.host.Disks(chi.URLParam(r, "id"))
+	s.answer(w, "disks", map[string]any{"disks": disks}, err)
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Disks []string }
+	if !readJSON(w, r, 64<<10, &body) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	s.answer(w, "delete "+id, map[string]bool{"ok": true}, s.host.Delete(id, body.Disks))
 }
 
 // handlePicture serves a small picture of the screen, for the list.

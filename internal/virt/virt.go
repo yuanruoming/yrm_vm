@@ -45,6 +45,7 @@ type VM struct {
 // Host is the connection to libvirt. It is opened when needed and again after libvirt restarted.
 type Host struct {
 	socket  string
+	isoDir  string
 	changed func()
 
 	mu   sync.Mutex
@@ -53,6 +54,9 @@ type Host struct {
 	loadMu sync.Mutex
 	last   map[string]sample
 	boots  map[string]int
+
+	poolMu   sync.Mutex
+	createMu sync.Mutex // also while deleting
 
 	picMu    sync.Mutex
 	pictures map[string]picture
@@ -65,9 +69,9 @@ type sample struct {
 	load float64
 }
 
-// New returns a host. changed is called whenever a virtual machine starts, stops, and so on.
-func New(socket string, changed func()) *Host {
-	return &Host{socket: socket, changed: changed, last: map[string]sample{}, boots: map[string]int{}, pictures: map[string]picture{}}
+// New returns a host. isoDir is the folder on the host with the ISOs. changed is called whenever a virtual machine starts, stops, and so on.
+func New(socket, isoDir string, changed func()) *Host {
+	return &Host{socket: socket, isoDir: isoDir, changed: changed, last: map[string]sample{}, boots: map[string]int{}, pictures: map[string]picture{}}
 }
 
 func (h *Host) connect() (*libvirt.Libvirt, error) {

@@ -152,6 +152,7 @@ function onPaste(e) {
 
 const ready = computed(() => link.state === 'connected')
 const menu = computed(() => vm.value ? [
+  { label: 'Send Text', icon: 'edit', disabled: !ready.value || typing.value, action: () => { asking.value = true } },
   { label: 'Ctrl+Alt+Del', icon: 'terminal', disabled: !ready.value, action: () => { rfb?.sendCtrlAltDel(); focus() } },
   { sep: true },
   { ...mainAction(vm.value), danger: false, disabled: !!host.busy[props.id], action: () => run(vm.value, mainAction(vm.value).action) },
@@ -169,7 +170,6 @@ const menu = computed(() => vm.value ? [
         <button :class="{ on: fit }" @click="fit = true">Fit</button>
         <button :class="{ on: !fit }" @click="fit = false">100%</button>
       </div>
-      <button class="btn small" :class="{ busy: typing }" :disabled="!ready || typing" @click="asking = true"><Icon name="edit" :size="13" />Send Text</button>
       <button v-if="!isPhone" class="icon-btn" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="toggleFull"><Icon :name="full ? 'shrink' : 'expand'" :size="16" /></button>
       <ActionMenu :items="menu" />
     </header>

@@ -4,6 +4,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import Icon from './components/Icon.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import MenuHost from './components/MenuHost.vue'
+import NewVmDialog from './components/NewVmDialog.vue'
 import ScreenView from './components/ScreenView.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -15,6 +16,7 @@ const session = ref(null) // null until the first answer
 const failed = ref(false)
 const viewed = ref('')
 const settings = ref(false)
+const creating = ref(false)
 
 async function load() {
   failed.value = false
@@ -31,10 +33,15 @@ function signedOut() {
   stop()
   viewed.value = ''
   settings.value = false
+  creating.value = false
   load()
 }
 setUnauthorizedHandler(signedOut)
 onMounted(load)
+function created(id) {
+  creating.value = false
+  viewed.value = id
+}
 const reload = () => location.reload()
 </script>
 <template>
@@ -45,6 +52,7 @@ const reload = () => location.reload()
       <header class="top">
         <img src="/favicon.svg" alt="" />
         <h1>YRM VM</h1>
+        <button class="btn primary" :disabled="!host.loaded || host.offline || !!host.error" @click="creating = true"><Icon name="plus" :size="14" />New VM</button>
         <button class="icon-btn" aria-label="Settings" @click="settings = true"><Icon name="settings" :size="17" /></button>
       </header>
       <p v-if="host.offline" class="note warn">No connection to the panel, trying again…</p>
@@ -56,6 +64,7 @@ const reload = () => location.reload()
       </div>
     </main>
     <Transition name="screen"><ScreenView v-if="viewed" :id="viewed" :key="viewed" @close="viewed = ''" /></Transition>
+    <NewVmDialog :open="creating" @close="creating = false" @created="created" />
     <SettingsDialog :open="settings" :session="session" @close="settings = false" @signed-out="signedOut" />
   </template>
   <ConfirmDialog />

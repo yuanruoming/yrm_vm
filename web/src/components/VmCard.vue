@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isOn, memory, STATES } from '../lib/format'
 import { openContextMenu } from '../lib/menu'
 import { onScreen } from '../lib/phone'
-import { host, mainAction, moreActions, run } from '../lib/vms'
+import { host, mainAction, moreActions, remove, run } from '../lib/vms'
 import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 
@@ -46,10 +46,11 @@ onBeforeUnmount(() => {
 })
 
 const connectItem = computed(() => ({ label: 'Connect', icon: 'window', disabled: !on.value, action: () => emit('open') }))
+const more = computed(() => [...moreActions(props.vm), { sep: true }, { label: 'Delete', icon: 'trash', danger: true, disabled: on.value || busy.value, action: () => remove(props.vm) }])
 const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: () => run(props.vm, main.value.action) }))
 </script>
 <template>
-  <article class="vm" :class="{ on }" @click="on && emit('open')" @contextmenu="openContextMenu($event, [connectItem, mainItem, ...moreActions(vm)])">
+  <article class="vm" :class="{ on }" @click="on && emit('open')" @contextmenu="openContextMenu($event, [connectItem, mainItem, ...more])">
     <span class="vm-screen"><img v-if="picture" :src="picture" alt="" /><Icon v-else name="window" :size="20" /></span>
     <div class="vm-meta">
       <div class="vm-title"><span class="vm-name">{{ vm.name }}</span><span class="pill" :class="vm.state"><i></i>{{ STATES[vm.state] }}</span></div>
@@ -59,7 +60,7 @@ const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: 
     <div class="vm-actions" @click.stop>
       <button class="btn primary" :disabled="!on" @click="emit('open')"><Icon name="window" :size="13" />Connect</button>
       <button class="btn main" :class="[main.cls, { busy }]" :disabled="busy" @click="run(vm, main.action)"><Icon :name="main.icon" :size="12" />{{ main.label }}</button>
-      <ActionMenu :items="moreActions(vm)" />
+      <ActionMenu :items="more" />
     </div>
   </article>
 </template>

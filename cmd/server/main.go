@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"syscall"
 	"time"
 
@@ -65,7 +66,15 @@ func main() {
 	}
 
 	socket := envOr("LIBVIRT_SOCKET", "/var/run/libvirt/libvirt-sock")
-	app := api.New(store, auth.NewManager(store), dist, func(changed func()) api.Host { return virt.New(socket, changed) })
+	isoDir := os.Getenv("ISO_DIR")
+	if isoDir != "" {
+		isoDir = path.Clean(isoDir)
+	}
+	app := api.New(store, auth.NewManager(store), dist, func(changed func()) api.Host {
+		host := virt.New(socket, isoDir, changed)
+		go host.Prepare()
+		return host
+	})
 	srv := &http.Server{Addr: addr, Handler: app, ReadHeaderTimeout: 10 * time.Second}
 	srv.RegisterOnShutdown(app.Close)
 

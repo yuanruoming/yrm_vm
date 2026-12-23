@@ -74,6 +74,24 @@ func (f *fakeHost) Screen(string) (net.Conn, error) {
 
 func (f *fakeHost) Picture(string) ([]byte, error) { return []byte("jpeg"), nil }
 
+func (f *fakeHost) Options() (virt.Options, error) { return virt.Options{CPUs: 4}, nil }
+
+func (f *fakeHost) Create(s virt.Spec) (string, error) {
+	if s.Name == "" {
+		return "", virt.Invalid("no name")
+	}
+	return "b", nil
+}
+
+func (f *fakeHost) Disks(string) ([]virt.Disk, error) { return []virt.Disk{{Path: "/d/a.qcow2"}}, nil }
+
+func (f *fakeHost) Delete(_ string, confirmed []string) error {
+	if len(confirmed) != 1 || confirmed[0] != "/d/a.qcow2" {
+		return virt.Invalid("its disks have changed")
+	}
+	return nil
+}
+
 type client struct {
 	t    *testing.T
 	base string
@@ -174,6 +192,32 @@ func TestActions(t *testing.T) {
 	} {
 		if code := c.do("POST", "/api/vms/"+s.path, nil, nil); code != s.want {
 			t.Errorf("%s: %d, want %d", s.path, code, s.want)
+		}
+	}
+}
+
+func TestCreateAndDelete(t *testing.T) {
+	_, dial := start(t)
+	stranger := dial()
+	c := dial()
+	c.signIn("/api/auth/setup")
+	for _, s := range []struct {
+		who          *client
+		method, path string
+		body         any
+		want         int
+	}{
+		{stranger, "POST", "/api/vms", virt.Spec{Name: "b"}, 401},
+		{stranger, "DELETE", "/api/vms/a", nil, 401},
+		{stranger, "GET", "/api/options", nil, 401},
+		{c, "GET", "/api/options", nil, 200},
+		{c, "POST", "/api/vms", virt.Spec{Name: "b"}, 200},
+		{c, "POST", "/api/vms", virt.Spec{}, 400},
+		{c, "DELETE", "/api/vms/a", map[string]any{}, 400},
+		{c, "DELETE", "/api/vms/a", map[string]any{"disks": []string{"/d/a.qcow2"}}, 200},
+	} {
+		if code := s.who.do(s.method, s.path, s.body, nil); code != s.want {
+			t.Errorf("%s %s %v: %d, want %d", s.method, s.path, s.body, code, s.want)
 		}
 	}
 }

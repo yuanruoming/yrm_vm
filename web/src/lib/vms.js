@@ -1,7 +1,7 @@
 import { reactive, watch } from 'vue'
 import { apiFetch } from './api'
 import { confirmDialog } from './confirm'
-import { isOn } from './format'
+import { isOn, memory } from './format'
 import { onScreen } from './phone'
 import { toast } from './toast'
 
@@ -81,8 +81,8 @@ watch(onScreen, (on) => {
 const ACTIONS = {
   start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running' },
   resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running' },
-  shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), ignored: 'did not shut down. Use Force Off if it hangs.' },
-  restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, ignored: 'did not restart. Use Force Restart if it hangs.' },
+  shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), force: 'off' },
+  restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, force: 'reset' },
   reset: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots },
   off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm) },
 }
@@ -90,14 +90,15 @@ const FORCED = {
   off: { title: 'Force off?', message: (name) => `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`, confirmText: 'Force Off' },
   reset: { title: 'Force restart?', message: (name) => `"${name}" restarts at once, like the reset button. Unsaved work in it is lost.`, confirmText: 'Force Restart' },
 }
-const PATIENCE = 60 * 1000 // for a system to react
+const PATIENCE = 20 * 1000 // for a system to react; it may still do so later
 
-function reached(id, until) {
+// orGone: a virtual machine that is not in the list counts as well.
+function reached(id, until, orGone = true) {
   return new Promise((resolve) => {
     let timer = 0
     const unwatch = watch(() => host.vms, () => {
       const vm = findVm(id)
-      if (vm && !until(vm)) return
+      if (vm ? !until(vm) : !orGone) return
       clearTimeout(timer)
       queueMicrotask(() => unwatch())
       resolve(true)
@@ -108,6 +109,9 @@ function reached(id, until) {
     }, PATIENCE)
   })
 }
+
+// Waits until a new virtual machine is in the list.
+export const appears = (id) => reached(id, () => true, false)
 
 export async function run(vm, action) {
   const { id, name } = vm
@@ -125,7 +129,10 @@ export async function run(vm, action) {
     const ok = !a.until || await reached(id, (now) => a.until(now, before))
     if (!mine()) toast.dismiss(progress) // a forced action took over and reports the result
     else if (ok) toast.success(`${name} ${a.done}`, { name, replace: progress })
-    else toast.error(`${name} ${a.ignored || 'takes unusually long'}`, { name, replace: progress })
+    else {
+      const force = a.force && { label: FORCED[a.force].confirmText, fn: () => run(findVm(id) || vm, a.force) }
+      toast.info(`${name} has not reacted yet`, { name, replace: progress, action: force, duration: 10000 })
+    }
   } catch (e) {
     toast.error(`Could not ${a.failed} ${name}: ${e.message}`, { name, replace: progress })
   } finally {
@@ -138,6 +145,35 @@ export function mainAction(vm) {
   if (vm.state === 'paused') return { action: 'resume', label: 'Resume', icon: 'play', cls: 'start' }
   if (isOn(vm)) return { action: 'shutdown', label: 'Shut Down', icon: 'power', cls: 'stop' }
   return { action: 'start', label: 'Start', icon: 'play', cls: 'start' }
+}
+
+export async function remove(vm) {
+  const { id, name } = vm
+  if (host.busy[id]) return
+  let disks
+  try {
+    disks = (await apiFetch(`/api/vms/${id}/disks`)).disks
+  } catch (e) {
+    toast.error(`Could not delete ${name}: ${e.message}`, { name })
+    return
+  }
+  const files = disks.map((d) => `${d.name} (${memory(d.used)})`).join(', ')
+  if (!(await confirmDialog({
+    title: `Delete ${name}?`,
+    message: files ? `This also deletes its disk for good: ${files}. ISO files are kept.` : 'It has no disk of its own. ISO files are kept.',
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
+  host.busy[id] = 'delete'
+  const progress = toast.progress(`Deleting ${name}…`, { name })
+  try {
+    await apiFetch(`/api/vms/${id}`, { method: 'DELETE', body: JSON.stringify({ disks: disks.map((d) => d.path) }) })
+    toast.success(`${name} deleted`, { name, replace: progress })
+  } catch (e) {
+    toast.error(`Could not delete ${name}: ${e.message}`, { name, replace: progress })
+  } finally {
+    delete host.busy[id]
+  }
 }
 
 export function moreActions(vm) {
