@@ -1,0 +1,24 @@
+name: yrm_vm
+
+services:
+  yrm_vm:
+    image: ghcr.io/yuanruoming/yrm_vm:latest
+    container_name: yrm_vm
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # IPv4 only: Docker's published ports skip the host firewall, and a home router
+    # may pass IPv6 in from the internet.
+    ports:
+      - "0.0.0.0:10445:10445"
+    environment:
+      TZ: Asia/Kuala_Lumpur
+      # Only if the reverse proxy runs on another machine:
+      # TRUSTED_PROXIES: <proxy IP>
+    volumes:
+      - ./data:/app/data
+      # libvirt itself, and the screens of the virtual machines.
+      - /var/run/libvirt:/var/run/libvirt
+      - /var/lib/libvirt/qemu:/var/lib/libvirt/qemu

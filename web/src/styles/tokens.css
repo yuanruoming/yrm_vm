@@ -1,0 +1,56 @@
+/* Design tokens shared by every window, dialog and control. */
+:root {
+  color-scheme: dark; /* native selects, scrollbars, date pickers */
+  /* Surfaces */
+  --c-backdrop: rgba(0, 0, 0, 0.5);
+  --c-window: rgba(20, 25, 38, 0.94);
+  --c-sidebar: rgba(12, 16, 26, 0.65);
+  --c-dialog: rgba(22, 27, 40, 0.97);
+  --c-surface: rgba(255, 255, 255, 0.04);
+  --c-surface-2: rgba(255, 255, 255, 0.07);
+  --c-hover: rgba(255, 255, 255, 0.06);
+  --c-input: rgba(255, 255, 255, 0.06);
+
+  /* Lines */
+  --c-border: rgba(255, 255, 255, 0.09);
+  --c-border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Text */
+  --c-text: #f3f6fc;
+  --c-text-2: rgba(255, 255, 255, 0.72);
+  --c-text-3: rgba(255, 255, 255, 0.5);
+
+  /* Accents */
+  --c-accent: #3b82f6;
+  --c-accent-hover: #2563eb;
+  --c-accent-border: #60a5fa;
+  --c-accent-soft: rgba(59, 130, 246, 0.18);
+  --c-accent-text: #93c5fd;
+  --c-danger: #ef4444;
+  --c-danger-soft: rgba(239, 68, 68, 0.18);
+  --c-danger-text: #fca5a5;
+  --c-success: #22c55e;
+  --c-success-text: #86efac;
+  --c-warn: #f59e0b;
+  --c-warn-text: #fcd34d;
+
+  /* Shape */
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --shadow-dialog: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+  /* Type */
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-md: 13.5px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+
+  /* Window size, identical for Settings and Docker */
+  --float-bottom: 18px; /* transfer and music cards */
+  --dock-space: 96px; /* room left for the Dock below an open window */
+  --win-w: min(1180px, 94vw);
+  --win-h: min(760px, calc(100vh - var(--dock-space) - 16px));
+}

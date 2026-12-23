@@ -1,0 +1,28 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #app { height: 100%; overflow: hidden; }
+body {
+  background: radial-gradient(circle at 20% 20%, #1d2b4a, #0b101b 70%) fixed;
+  color: var(--c-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+input, textarea { user-select: text; -webkit-user-select: text; }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 2px 8px; border-radius: 999px; background: rgba(148, 163, 184, .14); color: #94a3b8; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.running { background: rgba(34, 197, 94, .16); color: var(--c-success-text); }
+.pill.paused, .pill.stopping { background: rgba(245, 158, 11, .16); color: var(--c-warn-text); }
+.pill.crashed { background: var(--c-danger-soft); color: var(--c-danger-text); }
+
+.btn.start { background: rgba(34, 197, 94, .2); border-color: rgba(74, 222, 128, .45); color: #bbf7d0; }
+.btn.start:hover:not(:disabled) { background: rgba(34, 197, 94, .3); }
+.btn.stop { background: rgba(239, 68, 68, .14); border-color: rgba(248, 113, 113, .4); color: #fecaca; }
+.btn.stop:hover:not(:disabled) { background: rgba(239, 68, 68, .24); }
+
+.phone { --bar-h: 0px; --dock-space: 0px; --ph-bg: #0d121c; --ph-card: #171e2c; }
+.phone body { background: var(--ph-bg); overscroll-behavior: none; }
+.phone .btn { min-height: 38px; }
+.phone .icon-btn { width: 38px; height: 38px; }
+.phone .text-in { font-size: 16px; } /* below 16px iPhones zoom in */

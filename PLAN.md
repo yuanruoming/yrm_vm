@@ -1,6 +1,6 @@
 # YRM VM — 讨论记录
 
-> 状态：**小验证程序已写好（`probe/`），等用户在测试 VM 上运行**（2026-12-23）
+> 状态：**第 1 批已写好，等用户在测试 VM 上实测**（2026-12-23）
 > 标「建议」的是 Claude 提的，用户还没逐项确认。
 
 ## 想解决什么
@@ -59,19 +59,23 @@
 
 先不做：显卡直通、备份、运行中的快照。
 
-## 要先验证的
-- [x] 测试 VM 有 `/dev/kvm`，可以用来开发和测试（2026-12-22 用户确认）
-- [ ] 容器能连上 libvirt，列出虚拟机
-- [ ] 容器能连到 VNC，网页能看到并操作画面（含现有的 CSP 和局域网 HTTP）
-- [ ] Docker 和虚拟机同时运行时，虚拟机能上网（Docker 的防火墙规则可能挡住；NAT 和网桥都要测）
-- [ ] 虚拟机里能打开 Transfer
+## 验证结果
+2026-12-23 用户在测试 VM（Debian、libvirt 11.3.0）上用小验证程序测过，程序已删：
+- [x] 有 `/dev/kvm`，虚拟机能用 KVM 启动
+- [x] 容器能连上 libvirt，不需要 `privileged`，也不用关 AppArmor → **面板用 Docker**
+- [x] 容器能连 VNC 的 Unix socket，局域网 HTTP 下 Firefox 能看画面和打字
+- [x] Docker 和虚拟机同时运行时，NAT 下虚拟机能上网，也能打开 Transfer
+- [ ] 网桥下能上网（第 2 批做网络选项时测）
 - [ ] UEFI + TPM 的虚拟机，快照能完整还原（第 4 批再测）
 
-### 小验证程序 `probe/`（2026-12-23）
-- 镜像 `ghcr.io/yuanruoming/yrm_vm:probe`，推送 `probe/` 时由 Action「Probe image」构建；compose 和测试虚拟机的定义也在 `probe/`。
-- 已在本机用临时 WSL（Alpine、libvirt 12.9、没有 KVM 和 Docker）测过：连接 libvirt、事件、VNC Unix socket、Firefox 和 Chrome 里看画面和打字，都正常。所以剩下要看的是**容器权限、AppArmor、KVM 和网络**。
-- noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
-- 只有拿到日志里网址（含 key）的人能打开。验证完就删，不留在服务器上。
+noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
+
+## 第 1 批的做法
+- 画面铺满整个页面；Esc 要留给虚拟机，所以电脑上只能用返回按钮离开。
+- `Send Text` 是模拟按键，按美式键盘逐个打，所以只支持英文、数字和符号，最多 2000 字符。
+- `Shut Down` 和 `Restart` 只是请求，系统可以不理会：60 秒没关掉就提示用 `Force Off`。Alpine 安装盘默认没运行 `acpid`，不会响应。
+- 有网页打开时才每 3 秒问一次 libvirt（为了 CPU 用量），开关机靠事件立刻更新。
+- 新建虚拟机时 VNC 必须用 `<listen type='socket'/>`，容器连不到宿主机的 127.0.0.1。
 
 ## DEPLOY.md
 小验证通过后才写，只写实测过的步骤：apt 源和安装包、libvirt 设置、compose、更新、移除，网桥另列一节（可选）。

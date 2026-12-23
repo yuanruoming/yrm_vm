@@ -1,0 +1,166 @@
+/* Shared controls. Components may still add scoped tweaks on top. */
+
+/* Paths, image names and IPs are read, not edited: same font as the text around them.
+   Only editors, logs and the terminal use a monospace font. */
+code { font-family: inherit; font-size: inherit; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-border-strong);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: var(--fs-sm);
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+/* Working: the label stays (so the width never changes) but is hidden under a spinner. */
+.btn.busy { position: relative; color: transparent; pointer-events: none; }
+.btn.busy:disabled { opacity: 1; }
+.btn.busy > * { visibility: hidden; }
+.btn.busy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-busy 0.8s linear infinite;
+}
+@keyframes btn-busy { to { transform: rotate(360deg); } }
+.btn.small { padding: 5px 10px; font-size: 12px; }
+.btn.primary { background: var(--c-accent); border-color: var(--c-accent-border); }
+.btn.primary:hover:not(:disabled) { background: var(--c-accent-hover); }
+.btn.danger { background: var(--c-danger-soft); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+.btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.3); }
+.btn.danger-solid { background: rgba(239, 68, 68, 0.85); border-color: rgba(248, 113, 113, 0.9); }
+.btn.danger-solid:hover:not(:disabled) { background: #dc2626; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--c-text-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--c-hover); color: #fff; }
+.btn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--r-sm);
+  border: none;
+  background: none;
+  color: var(--c-text-2);
+  cursor: pointer;
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+
+.text-in {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-input);
+  color: #fff;
+  font-size: var(--fs-md);
+  outline: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.text-in:focus { border-color: rgba(96, 165, 250, 0.7); background: rgba(255, 255, 255, 0.09); }
+.text-in:disabled { opacity: 0.5; }
+.text-in::placeholder { color: rgba(255, 255, 255, 0.35); }
+
+/* Masked secret with a show/hide eye inside the field (.env values, bot token). */
+.text-in.masked { -webkit-text-security: disc; text-security: disc; }
+.eye-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-text-3);
+  cursor: pointer;
+}
+.eye-btn:hover { color: var(--c-text); background: rgba(148, 163, 184, 0.14); }
+
+/* On/off switch: <label class="switch"><input type="checkbox" /><span></span></label> */
+.switch { position: relative; display: inline-block; width: 34px; height: 20px; flex: none; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  transition: background 0.15s;
+}
+.switch span::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch input:checked + span { background: var(--c-accent); }
+.switch input:checked + span::after { transform: translateX(14px); }
+.switch input:disabled + span { opacity: 0.4; cursor: default; }
+.switch input:focus-visible + span { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+/* Pick one of a few: <div class="seg"><button class="on">…</button>…</div> */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.06); align-self: flex-start; flex-shrink: 0; }
+.seg button {
+  padding: 5px 12px;
+  border-radius: var(--r-sm);
+  border: none;
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg button.on { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+/* Label above an input */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--c-text-2); }
+.field em { font-style: normal; color: var(--c-text-3); }
+
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-md); color: var(--c-text-2); cursor: pointer; }
+.check input { width: auto; accent-color: var(--c-accent); }
+
+.card {
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+}
+
+/* YAML (YamlText) */
+.y-key { color: #7dcfff; }
+.y-value { color: #9ece6a; }
+.y-number { color: #ff9e64; }
+.y-var { color: #bb9af7; }
+.y-comment { color: #6b7694; }
+
+.muted { color: var(--c-text-3); }
+.form-error { color: var(--c-danger-text); font-size: var(--fs-sm); }
+.form-hint { color: var(--c-text-3); font-size: var(--fs-xs); line-height: 1.5; }
+
+/* Native dropdown lists follow the dark theme (Windows renders them separately). */
+select option { background-color: #1b2130; color: #f1f5f9; }

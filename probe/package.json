@@ -1,8 +1,0 @@
-{
-  "name": "yrm_vm_probe_web",
-  "private": true,
-  "type": "module",
-  "scripts": { "build": "esbuild app.src.js --bundle --minify --format=esm --outfile=web/app.js" },
-  "dependencies": { "@novnc/novnc": "1.7.0" },
-  "devDependencies": { "esbuild": "0.28.2" }
-}

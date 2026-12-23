@@ -1,0 +1,147 @@
+import { reactive, watch } from 'vue'
+import { apiFetch } from './api'
+import { confirmDialog } from './confirm'
+import { isOn } from './format'
+import { onScreen } from './phone'
+import { toast } from './toast'
+
+export const host = reactive({
+  vms: [],
+  error: '', // libvirt cannot be reached
+  libvirt: '',
+  loaded: false,
+  offline: false, // the panel cannot be reached
+  updated: false, // the server runs a newer build than this page
+  busy: {}, // id → action under way
+})
+
+let events = null
+let running = false
+let build = ''
+let retry = 0
+let offline = 0
+
+export const findVm = (id) => host.vms.find((v) => v.id === id)
+
+function connect() {
+  disconnect()
+  events = new EventSource('/api/events')
+  events.addEventListener('hello', (e) => {
+    clearTimeout(offline)
+    offline = 0
+    host.offline = false
+    if (JSON.parse(e.data).build !== build) host.updated = true
+  })
+  events.addEventListener('state', (e) => {
+    const s = JSON.parse(e.data)
+    Object.assign(host, { error: s.error, libvirt: s.libvirt, loaded: true })
+    if (!s.error) host.vms = s.vms // while libvirt restarts the last list stays
+  })
+  events.onerror = () => {
+    offline ||= setTimeout(() => { host.offline = true }, 3000)
+    if (events.readyState !== EventSource.CLOSED) return // the browser tries again by itself
+    clearTimeout(retry)
+    retry = setTimeout(async () => {
+      // Finds out whether the session has ended: that shows the login page.
+      const boot = await apiFetch('/api/bootstrap').catch(() => null)
+      if (!running) return
+      if (boot && !boot.authenticated) onSignedOut()
+      else connect()
+    }, 3000)
+  }
+}
+
+function disconnect() {
+  clearTimeout(retry)
+  clearTimeout(offline)
+  offline = 0
+  events?.close()
+  events = null
+}
+
+let onSignedOut = () => {}
+export function start(serverBuild, signedOut) {
+  Object.assign(host, { vms: [], error: '', loaded: false, offline: false, updated: false, busy: {} })
+  build = serverBuild
+  onSignedOut = signedOut
+  running = true
+  connect()
+}
+
+export function stop() {
+  running = false
+  disconnect()
+}
+
+// A phone in the pocket needs no live data.
+watch(onScreen, (on) => {
+  if (running) on ? connect() : disconnect()
+})
+
+const ACTIONS = {
+  start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running' },
+  resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running' },
+  shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), ignored: 'did not shut down. Use Force Off if it hangs.' },
+  restart: { doing: 'Restarting', done: 'was asked to restart', failed: 'restart' },
+  off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm) },
+}
+const PATIENCE = 60 * 1000 // for a system to shut down
+
+function reached(id, until) {
+  return new Promise((resolve) => {
+    let timer = 0
+    const unwatch = watch(() => host.vms, () => {
+      const vm = findVm(id)
+      if (vm && !until(vm)) return
+      clearTimeout(timer)
+      queueMicrotask(() => unwatch())
+      resolve(true)
+    }, { immediate: true })
+    timer = setTimeout(() => {
+      unwatch()
+      resolve(false)
+    }, PATIENCE)
+  })
+}
+
+export async function run(vm, action) {
+  const { id, name } = vm
+  const a = ACTIONS[action]
+  if (action === 'off' && !(await confirmDialog({
+    title: 'Force off?',
+    message: `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`,
+    confirmText: 'Force Off',
+    danger: true,
+  }))) return
+  // Force Off must work while a shutdown is still waited for.
+  if (host.busy[id] && action !== 'off') return
+  host.busy[id] = action
+  const progress = toast.progress(`${a.doing} ${name}…`, { name })
+  const mine = () => host.busy[id] === action
+  try {
+    await apiFetch(`/api/vms/${id}/${action}`, { method: 'POST' })
+    const ok = !a.until || await reached(id, a.until)
+    if (!mine()) toast.dismiss(progress) // Force Off took over and reports the result
+    else if (ok) toast.success(`${name} ${a.done}`, { name, replace: progress })
+    else toast.error(`${name} ${a.ignored || 'takes unusually long'}`, { name, replace: progress })
+  } catch (e) {
+    toast.error(`Could not ${a.failed} ${name}: ${e.message}`, { name, replace: progress })
+  } finally {
+    if (mine()) delete host.busy[id]
+  }
+}
+
+// The main button of a virtual machine.
+export function mainAction(vm) {
+  if (vm.state === 'paused') return { action: 'resume', label: 'Resume', icon: 'play', cls: 'start' }
+  if (isOn(vm)) return { action: 'shutdown', label: 'Shut Down', icon: 'power', cls: 'stop' }
+  return { action: 'start', label: 'Start', icon: 'play', cls: 'start' }
+}
+
+export function moreActions(vm) {
+  return [
+    { label: 'Restart', icon: 'restart', disabled: vm.state !== 'running' || !!host.busy[vm.id], action: () => run(vm, 'restart') },
+    { sep: true },
+    { label: 'Force Off', icon: 'power', danger: true, disabled: !isOn(vm), action: () => run(vm, 'off') },
+  ]
+}

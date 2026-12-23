@@ -1,0 +1,159 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/gorilla/websocket"
+
+	"yrm_vm/internal/virt"
+)
+
+const (
+	pollInterval = 3 * time.Second // for the CPU use; everything else comes as an event
+	pingInterval = 25 * time.Second
+)
+
+// state is everything the list shows.
+type state struct {
+	Error   string    `json:"error"` // libvirt cannot be reached
+	Libvirt string    `json:"libvirt"`
+	VMs     []virt.VM `json:"vms"`
+}
+
+func (s *Server) state() state {
+	out := state{VMs: []virt.VM{}}
+	list, err := s.host.List()
+	if err == nil {
+		out.VMs = list
+		out.Libvirt, err = s.host.Version()
+	}
+	if err != nil {
+		out.Error = err.Error()
+	}
+	return out
+}
+
+// refresh sends the list to the open pages soon.
+func (s *Server) refresh() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// watch looks at libvirt only while a page is open.
+func (s *Server) watch() {
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	var last []byte
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-s.wake:
+		case <-ticker.C:
+		}
+		if !s.hub.used() {
+			last = nil
+			continue
+		}
+		now := s.state()
+		if data, err := json.Marshal(now); err == nil && !bytes.Equal(data, last) {
+			last = data
+			s.hub.send("state", now)
+		}
+	}
+}
+
+func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
+	id, action := chi.URLParam(r, "id"), chi.URLParam(r, "action")
+	err := s.host.Do(id, action)
+	switch {
+	case errors.Is(err, virt.ErrNotFound), errors.Is(err, virt.ErrAction):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		log.Printf("[vm] %s %s: %v", action, id, err)
+		writeError(w, http.StatusBadGateway, err.Error())
+	default:
+		s.refresh()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}
+}
+
+var upgrader = websocket.Upgrader{ReadBufferSize: 32 << 10, WriteBufferSize: 32 << 10, CheckOrigin: checkWSOrigin}
+
+// closeWith tells the page why; a control message holds 123 bytes of text.
+func closeWith(ws *websocket.Conn, code int, reason string) {
+	if len(reason) > 120 {
+		reason = reason[:120]
+	}
+	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
+}
+
+// handleScreen passes bytes between noVNC in the page and the VNC server.
+func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
+	ws, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	vnc, err := s.host.Screen(chi.URLParam(r, "id"))
+	if err != nil {
+		log.Printf("[screen] %v", err)
+		closeWith(ws, websocket.CloseInternalServerErr, err.Error())
+		return
+	}
+	defer vnc.Close()
+
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		ping := time.NewTicker(pingInterval)
+		defer ping.Stop()
+		for {
+			select {
+			case <-ended:
+				return
+			case <-s.done:
+				closeWith(ws, websocket.CloseGoingAway, "the panel is restarting")
+				_ = ws.Close()
+				return
+			case <-ping.C:
+				// Signed out elsewhere, or the browser is gone without a word.
+				if !s.auth.Alive(r) || ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
+					_ = ws.Close()
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		defer ws.Close()
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := vnc.Read(buf)
+			if n > 0 && ws.WriteMessage(websocket.BinaryMessage, buf[:n]) != nil {
+				return
+			}
+			if err != nil {
+				closeWith(ws, websocket.CloseNormalClosure, "")
+				return
+			}
+		}
+	}()
+	for {
+		_, data, err := ws.ReadMessage()
+		if err != nil {
+			return
+		}
+		if _, err := vnc.Write(data); err != nil {
+			return
+		}
+	}
+}

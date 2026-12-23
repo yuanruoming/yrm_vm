@@ -1,0 +1,81 @@
+<script setup>
+import { onMounted, ref } from 'vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
+import Icon from './components/Icon.vue'
+import LoginScreen from './components/LoginScreen.vue'
+import MenuHost from './components/MenuHost.vue'
+import ScreenView from './components/ScreenView.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
+import ToastHost from './components/ToastHost.vue'
+import VmCard from './components/VmCard.vue'
+import { apiFetch, setCsrfToken, setUnauthorizedHandler } from './lib/api'
+import { host, start, stop } from './lib/vms'
+
+const session = ref(null) // null until the first answer
+const failed = ref(false)
+const viewed = ref('')
+const settings = ref(false)
+
+async function load() {
+  failed.value = false
+  try {
+    const s = await apiFetch('/api/bootstrap')
+    session.value = s
+    setCsrfToken(s.csrfToken)
+    if (s.authenticated) start(s.build, signedOut)
+  } catch {
+    failed.value = true
+  }
+}
+function signedOut() {
+  stop()
+  viewed.value = ''
+  settings.value = false
+  load()
+}
+setUnauthorizedHandler(signedOut)
+onMounted(load)
+const reload = () => location.reload()
+</script>
+<template>
+  <div v-if="failed" class="center"><p>The panel cannot be reached</p><button class="btn primary" @click="load">Try Again</button></div>
+  <LoginScreen v-else-if="session && !session.authenticated" :setup-required="session.setupRequired" title="YRM VM" @authenticated="load" />
+  <template v-else-if="session">
+    <main class="page">
+      <header class="top">
+        <img src="/favicon.svg" alt="" />
+        <h1>YRM VM</h1>
+        <button class="icon-btn" aria-label="Settings" @click="settings = true"><Icon name="settings" :size="17" /></button>
+      </header>
+      <p v-if="host.offline" class="note warn">No connection to the panel, trying again…</p>
+      <p v-else-if="host.error" class="note bad">{{ host.error }}</p>
+      <p v-else-if="host.updated" class="note"><span>A new version is ready</span><button class="btn small primary" @click="reload">Reload</button></p>
+      <div class="list" :class="{ stale: host.offline || host.error }">
+        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" @open="viewed = vm.id" />
+        <p v-if="host.loaded && !host.error && !host.vms.length" class="empty">No virtual machines yet</p>
+      </div>
+    </main>
+    <Transition name="screen"><ScreenView v-if="viewed" :id="viewed" :key="viewed" @close="viewed = ''" /></Transition>
+    <SettingsDialog :open="settings" :session="session" @close="settings = false" @signed-out="signedOut" />
+  </template>
+  <ConfirmDialog />
+  <MenuHost />
+  <ToastHost />
+</template>
+<style scoped>
+.page { height: 100%; max-width: 1000px; margin: 0 auto; padding: 0 20px; display: flex; flex-direction: column; }
+.top { flex: none; display: flex; align-items: center; gap: 11px; padding: 20px 2px 16px; }
+.top img { width: 32px; height: 32px; }
+.top h1 { flex: 1; font-size: 19px; font-weight: 600; }
+.list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding-bottom: 20px; }
+.list > * { flex: none; }
+.list.stale { opacity: .5; pointer-events: none; }
+.empty { margin: 90px auto; color: var(--c-text-3); font-size: 14px; }
+.note { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-bottom: 10px; padding: 6px 8px 6px 15px; border-radius: var(--r-md); background: var(--c-accent-soft); font-size: var(--fs-md); }
+.note.warn { background: rgba(245, 158, 11, .14); color: var(--c-warn-text); }
+.note.bad { background: var(--c-danger-soft); color: var(--c-danger-text); }
+.center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.screen-enter-active, .screen-leave-active { transition: opacity .15s ease, transform .15s ease; }
+.screen-enter-from, .screen-leave-to { opacity: 0; transform: scale(.97); }
+.phone .page { padding: 0 12px; }
+</style>
