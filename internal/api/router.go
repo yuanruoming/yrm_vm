@@ -29,6 +29,8 @@ type Host interface {
 	Picture(id string) ([]byte, error)
 	Options() (virt.Options, error)
 	Create(virt.Spec) (id string, err error)
+	Config(id string) (virt.Config, error)
+	Edit(id string, want virt.Config) error
 	Disks(id string) ([]virt.Disk, error)
 	Delete(id string, confirmed []string) error
 }
@@ -71,6 +73,8 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 			p.Get("/events", s.handleEvents)
 			p.Get("/options", s.handleOptions)
 			p.Post("/vms", s.handleCreate)
+			p.Get("/vms/{id}/config", s.handleConfig)
+			p.Put("/vms/{id}/config", s.handleEdit)
 			p.Get("/vms/{id}/disks", s.handleDisks)
 			p.Delete("/vms/{id}", s.handleDelete)
 			p.Post("/vms/{id}/{action}", s.handleAction)

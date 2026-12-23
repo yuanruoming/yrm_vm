@@ -83,6 +83,15 @@ func (f *fakeHost) Create(s virt.Spec) (string, error) {
 	return "b", nil
 }
 
+func (f *fakeHost) Config(string) (virt.Config, error) { return virt.Config{CPUs: 1}, nil }
+
+func (f *fakeHost) Edit(_ string, want virt.Config) error {
+	if want.CPUs < 1 {
+		return virt.Invalid("no CPU")
+	}
+	return nil
+}
+
 func (f *fakeHost) Disks(string) ([]virt.Disk, error) { return []virt.Disk{{Path: "/d/a.qcow2"}}, nil }
 
 func (f *fakeHost) Delete(_ string, confirmed []string) error {
@@ -213,6 +222,10 @@ func TestCreateAndDelete(t *testing.T) {
 		{c, "GET", "/api/options", nil, 200},
 		{c, "POST", "/api/vms", virt.Spec{Name: "b"}, 200},
 		{c, "POST", "/api/vms", virt.Spec{}, 400},
+		{stranger, "PUT", "/api/vms/a/config", virt.Config{CPUs: 1}, 401},
+		{c, "GET", "/api/vms/a/config", nil, 200},
+		{c, "PUT", "/api/vms/a/config", virt.Config{CPUs: 1}, 200},
+		{c, "PUT", "/api/vms/a/config", virt.Config{}, 400},
 		{c, "DELETE", "/api/vms/a", map[string]any{}, 400},
 		{c, "DELETE", "/api/vms/a", map[string]any{"disks": []string{"/d/a.qcow2"}}, 200},
 	} {

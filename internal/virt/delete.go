@@ -14,6 +14,7 @@ import (
 type Disk struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
+	Size int64  `json:"size"` // bytes the virtual machine sees
 	Used int64  `json:"used"` // bytes on the host
 }
 
@@ -90,11 +91,11 @@ func (h *Host) disks(l *libvirt.Libvirt, d libvirt.Domain) ([]Disk, error) {
 		if err != nil {
 			continue // already gone
 		}
-		_, _, used, err := l.StorageVolGetInfo(vol)
+		_, size, used, err := l.StorageVolGetInfo(vol)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Disk{Path: f, Name: path.Base(f), Used: int64(used)})
+		out = append(out, Disk{Path: f, Name: path.Base(f), Size: int64(size), Used: int64(used)})
 	}
 	return out, nil
 }
@@ -118,12 +119,8 @@ func (h *Host) Delete(id string, confirmed []string) error {
 		}
 	}
 	// Without this check a running one would lose its definition and go on.
-	active, err := l.DomainIsActive(d)
-	if err != nil {
+	if err := mustBeOff(l, d); err != nil {
 		return err
-	}
-	if active == 1 {
-		return Invalid("it is running. Turn it off first")
 	}
 	if err := l.DomainUndefineFlags(d, libvirt.DomainUndefineManagedSave|libvirt.DomainUndefineSnapshotsMetadata|libvirt.DomainUndefineNvram); err != nil {
 		return err

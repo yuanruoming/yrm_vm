@@ -81,7 +81,7 @@ async function create() {
           <option v-if="!options?.isos.length" value="">{{ options ? 'The iso folder is empty' : '' }}</option>
           <option v-for="i in options?.isos" :key="i.name" :value="i.name">{{ i.name }} ({{ memory(i.size) }})</option>
         </select>
-        <button type="button" class="btn" aria-label="Refresh" :class="{ busy: loading }" :disabled="loading" @click="load"><Icon name="restart" :size="14" /></button>
+        <button type="button" class="btn" aria-label="Refresh" :disabled="loading" @click="load"><Icon name="restart" :size="14" /></button>
       </div>
     </div>
     <div class="nv-row three">

@@ -226,6 +226,8 @@ func (h *Host) Do(id, action string) error {
 	switch action {
 	case "start":
 		return l.DomainCreate(d)
+	case "start-iso":
+		return startFromISO(l, d)
 	case "resume":
 		return l.DomainResume(d)
 	case "shutdown":

@@ -8,7 +8,7 @@ import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps({ vm: Object, live: Boolean })
-const emit = defineEmits(['open'])
+const emit = defineEmits(['open', 'edit'])
 const main = computed(() => mainAction(props.vm))
 const busy = computed(() => !!host.busy[props.vm.id])
 const on = computed(() => isOn(props.vm))
@@ -46,7 +46,14 @@ onBeforeUnmount(() => {
 })
 
 const connectItem = computed(() => ({ label: 'Connect', icon: 'window', disabled: !on.value, action: () => emit('open') }))
-const more = computed(() => [...moreActions(props.vm), { sep: true }, { label: 'Delete', icon: 'trash', danger: true, disabled: on.value || busy.value, action: () => remove(props.vm) }])
+const more = computed(() => [
+  { label: 'Edit', icon: 'edit', disabled: on.value || busy.value, action: () => emit('edit') },
+  { label: 'Start from ISO', icon: 'play', disabled: on.value || busy.value, action: () => run(props.vm, 'start-iso') },
+  { sep: true },
+  ...moreActions(props.vm),
+  { sep: true },
+  { label: 'Delete', icon: 'trash', danger: true, disabled: on.value || busy.value, action: () => remove(props.vm) },
+])
 const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: () => run(props.vm, main.value.action) }))
 </script>
 <template>

@@ -63,8 +63,8 @@ func TestReadStats(t *testing.T) {
 	got := readStats([]libvirt.TypedParam{
 		num("balloon.available", 1000), num("balloon.usable", 600), num("balloon.unused", 100),
 		num("net.0.rx.bytes", 7), num("net.0.tx.bytes", 3), num("net.1.rx.bytes", 1),
-		text("block.0.path", "/d/a.qcow2"), num("block.0.allocation", 5), num("block.0.capacity", 50),
-		text("block.1.path", "/iso/x.ISO"), num("block.1.allocation", 9), num("block.1.capacity", 9),
+		text("block.0.path", "/d/a.qcow2"), num("block.0.physical", 5), num("block.0.allocation", 0), num("block.0.capacity", 50),
+		text("block.1.path", "/iso/x.ISO"), num("block.1.physical", 9), num("block.1.capacity", 9),
 	})
 	want := usage{counters: counters{rx: 8, tx: 3}, memoryUsed: 400 << 10, disk: 50, diskUsed: 5}
 	if got != want {

@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import EditVmDialog from './components/EditVmDialog.vue'
 import Icon from './components/Icon.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import MenuHost from './components/MenuHost.vue'
@@ -17,6 +18,7 @@ const failed = ref(false)
 const viewed = ref('')
 const settings = ref(false)
 const creating = ref(false)
+const editing = ref(null)
 
 async function load() {
   failed.value = false
@@ -34,6 +36,7 @@ function signedOut() {
   viewed.value = ''
   settings.value = false
   creating.value = false
+  editing.value = null
   load()
 }
 setUnauthorizedHandler(signedOut)
@@ -59,12 +62,13 @@ const reload = () => location.reload()
       <p v-else-if="host.error" class="note bad">{{ host.error }}</p>
       <p v-else-if="host.updated" class="note"><span>A new version is ready</span><button class="btn small primary" @click="reload">Reload</button></p>
       <div class="list" :class="{ stale: host.offline || host.error }">
-        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" :live="!viewed" @open="viewed = vm.id" />
+        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" :live="!viewed" @open="viewed = vm.id" @edit="editing = vm" />
         <p v-if="host.loaded && !host.error && !host.vms.length" class="empty">No virtual machines yet</p>
       </div>
     </main>
     <Transition name="screen"><ScreenView v-if="viewed" :id="viewed" :key="viewed" @close="viewed = ''" /></Transition>
     <NewVmDialog :open="creating" @close="creating = false" @created="created" />
+    <EditVmDialog :vm="editing" @close="editing = null" />
     <SettingsDialog :open="settings" :session="session" @close="settings = false" @signed-out="signedOut" />
   </template>
   <ConfirmDialog />

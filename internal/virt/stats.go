@@ -80,7 +80,8 @@ func readStats(params []libvirt.TypedParam) usage {
 			continue
 		}
 		u.disk += int64(number[disk+".capacity"])
-		u.diskUsed += int64(number[disk+".allocation"])
+		// Not "allocation": while it runs that is the highest place written since the start.
+		u.diskUsed += int64(number[disk+".physical"])
 	}
 	// "usable" counts the cache as free, older systems only report "unused".
 	total, free := number["balloon.available"], number["balloon.usable"]

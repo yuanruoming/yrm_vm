@@ -108,6 +108,20 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, "create "+strconv.Quote(spec.Name), map[string]string{"id": id}, err)
 }
 
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	c, err := s.host.Config(chi.URLParam(r, "id"))
+	s.answer(w, "config", c, err)
+}
+
+func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request) {
+	var want virt.Config
+	if !readJSON(w, r, 64<<10, &want) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	s.answer(w, "edit "+id, map[string]bool{"ok": true}, s.host.Edit(id, want))
+}
+
 func (s *Server) handleDisks(w http.ResponseWriter, r *http.Request) {
 	disks, err := s.host.Disks(chi.URLParam(r, "id"))
 	s.answer(w, "disks", map[string]any{"disks": disks}, err)

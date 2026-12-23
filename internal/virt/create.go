@@ -272,12 +272,6 @@ func (s Spec) check(o Options) error {
 		return Invalid("the name may only have letters, digits, dots, dashes and underscores (50 at most)")
 	case !slices.ContainsFunc(o.ISOs, func(i ISO) bool { return i.Name == s.ISO }):
 		return Invalid("this ISO no longer exists")
-	case s.CPUs < 1 || s.CPUs > o.CPUs:
-		return Invalid(fmt.Sprintf("CPUs: 1 to %d", o.CPUs))
-	case s.Memory < minMemory:
-		return Invalid("memory: 128 MB at least")
-	case s.Memory > o.Memory:
-		return Invalid("this is more memory than the host has")
 	case s.Disk < gb:
 		return Invalid("disk: 1 GB at least")
 	case s.Disk > o.DiskFree:
@@ -288,6 +282,18 @@ func (s Spec) check(o Options) error {
 		}
 	case s.Network != "" && !slices.ContainsFunc(o.Networks, func(n Network) bool { return n.ID == s.Network }):
 		return Invalid("this network no longer exists")
+	}
+	return checkSize(s.CPUs, s.Memory, o)
+}
+
+func checkSize(cpus int, memory int64, o Options) error {
+	switch {
+	case cpus < 1 || cpus > o.CPUs:
+		return Invalid(fmt.Sprintf("CPUs: 1 to %d", o.CPUs))
+	case memory < minMemory:
+		return Invalid("memory: 128 MB at least")
+	case memory > o.Memory:
+		return Invalid("this is more memory than the host has")
 	}
 	return nil
 }
@@ -421,7 +427,7 @@ func (s Spec) domain(disk, iso string, kvm bool) string {
     </disk>
     <disk type='file' device='cdrom'>
       <driver name='qemu' type='raw'/>
-      <source file='%s'/>
+      %s
       <target dev='sda' bus='sata'/>
       <readonly/>
       <boot order='2'/>
@@ -433,5 +439,5 @@ func (s Spec) domain(disk, iso string, kvm bool) string {
     <video><model type='vga'/></video>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
   </devices>
-</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, escape(disk), escape(iso), nic)
+</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, escape(disk), isoSource(iso), nic)
 }

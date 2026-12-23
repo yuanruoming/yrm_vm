@@ -80,6 +80,7 @@ watch(onScreen, (on) => {
 
 const ACTIONS = {
   start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running' },
+  'start-iso': { doing: 'Starting', done: 'started from the ISO', failed: 'start', until: (vm) => vm.state === 'running' },
   resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running' },
   shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), force: 'off' },
   restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, force: 'reset' },
@@ -87,7 +88,7 @@ const ACTIONS = {
   off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm) },
 }
 const FORCED = {
-  off: { title: 'Force off?', message: (name) => `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`, confirmText: 'Force Off' },
+  off: { title: 'Force shutdown?', message: (name) => `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`, confirmText: 'Force Shutdown' },
   reset: { title: 'Force restart?', message: (name) => `"${name}" restarts at once, like the reset button. Unsaved work in it is lost.`, confirmText: 'Force Restart' },
 }
 const PATIENCE = 20 * 1000 // for a system to react; it may still do so later
@@ -181,6 +182,6 @@ export function moreActions(vm) {
     { label: 'Restart', icon: 'restart', disabled: vm.state !== 'running' || !!host.busy[vm.id], action: () => run(vm, 'restart') },
     { sep: true },
     { label: 'Force Restart', icon: 'restart', danger: true, disabled: !isOn(vm), action: () => run(vm, 'reset') },
-    { label: 'Force Off', icon: 'power', danger: true, disabled: !isOn(vm), action: () => run(vm, 'off') },
+    { label: 'Force Shutdown', icon: 'power', danger: true, disabled: !isOn(vm), action: () => run(vm, 'off') },
   ]
 }

@@ -71,7 +71,7 @@ noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 ## 第 1 批的做法
 - 画面铺满整个页面；Esc 要留给虚拟机，所以电脑上只能用返回按钮离开。
 - `Send Text` 是模拟按键，按美式键盘逐个打，所以只支持英文、数字和符号，最多 2000 字符。
-- `Shut Down` 和 `Restart` 只是请求，系统可以不理会：没反应会提示用 `Force Off`。Alpine 安装盘默认没运行 `acpid`，不会响应。
+- `Shut Down` 和 `Restart` 只是请求，系统可以不理会：没反应会提示用 `Force Shutdown`。Alpine 安装盘默认没运行 `acpid`，不会响应。
 - 重启是否真的发生，靠 libvirt 的 reboot 事件判断（状态一直是 running，看不出来）。`Force Restart` = 机箱的 Reset 键。
 - `Ctrl+Shift+V` 在画面里直接贴上，同样是逐个按键；`Ctrl+V` 留给虚拟机。HTTP 下网页不能主动读剪贴板，所以是把焦点移到隐藏的输入框来接收粘贴。
 - 列表的缩略图由面板自己从 VNC 读一帧，每 10 秒一次，只在看着列表时。不用 libvirt 的截图接口：go-libvirt 的流有卡住整个连接的风险。
@@ -91,7 +91,13 @@ noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 - **卡片**：上面缩略图、名称、按钮，下面 CPU、内存、硬盘、网络四格，关机时显示 0。数据用 libvirt 一次查完所有虚拟机。内存要虚拟机里的驱动回报，没有就只显示分配的大小；硬盘的已用是在宿主机上占的空间。
 - **嵌入 YRM Docker**：`FRAME_ANCESTORS` 写允许的网址，不写就不能嵌入。Transfer 以后可以加同样的设置。
 - 已在临时 WSL 里把 Alpine 完整装进硬盘并从硬盘启动，NAT 能上网。
-- 下一批：改 CPU 和内存、换或退出 ISO、加大硬盘。
+
+## 第 3 批的做法
+- **Edit**：只能在关机时。直接改 libvirt 定义的文字，面板不认识的设置都保留。硬盘只能加大，系统里的分区要自己扩大；不是刚好一个硬盘时不能改大小。
+- **Start from ISO**：只有这一次从 ISO 启动，定义不变。在这次运行里重启仍会先看 ISO（Debian 安装程序装完会自己退出光盘），关机再 Start 就回到硬盘。
+- 停在 `Booting from Hard Disk...`、CPU 100%：硬盘有分区但没有启动程序（GRUB）。2026-12-24 用同版本的 SeaBIOS 重现过。用 Start from ISO 重装或修复。
+- 硬盘已用要读 `physical`；`allocation` 在运行时是启动后写到的最高位置，刚开机会显示 0。
+- 下一批：快照。
 
 ## DEPLOY.md
 小验证通过后才写，只写实测过的步骤：apt 源和安装包、libvirt 设置、compose、更新、移除，网桥另列一节（可选）。
