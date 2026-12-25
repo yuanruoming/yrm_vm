@@ -3,6 +3,7 @@
 // so Esc does not close it here.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import RFB from '@novnc/novnc'
+import { roomForBars } from '../lib/bars'
 import { useEscape } from '../lib/escape'
 import { isOn, STATES } from '../lib/format'
 import { isPhone } from '../lib/phone'
@@ -26,8 +27,21 @@ const fit = ref(localStorage.getItem(MODE) !== '0')
 watch(fit, (yes) => {
   localStorage.setItem(MODE, yes ? '1' : '0')
   if (rfb) rfb.scaleViewport = yes
+  arrange()
   focus()
 })
+
+// At 100% a screen that is too large scrolls. It starts at the bottom left, where a console
+// has its cursor.
+function arrange() {
+  const scroller = target.value?.firstElementChild
+  const canvas = scroller?.querySelector('canvas')
+  if (!canvas) return
+  const room = fit.value ? { bottom: 0, right: 0 } : roomForBars({ width: canvas.offsetWidth, height: canvas.offsetHeight }, target.value.getBoundingClientRect())
+  scroller.style.padding = `0 ${room.right}px ${room.bottom}px 0`
+  scroller.scrollTo(0, scroller.scrollHeight)
+}
+const sizes = new ResizeObserver(arrange)
 
 const focus = () => nextTick(() => rfb?.focus())
 
@@ -41,6 +55,9 @@ function connect() {
   rfb = mine
   mine.scaleViewport = fit.value
   mine.background = 'transparent'
+  sizes.disconnect()
+  sizes.observe(target.value)
+  sizes.observe(target.value.querySelector('canvas'))
   mine.addEventListener('connect', () => {
     if (rfb !== mine) return
     link.state = 'connected'
@@ -66,6 +83,7 @@ function drop() {
 onMounted(() => on.value && connect())
 onBeforeUnmount(() => {
   drop()
+  sizes.disconnect()
   document.removeEventListener('fullscreenchange', onFull)
   if (document.fullscreenElement) document.exitFullscreen()
 })
