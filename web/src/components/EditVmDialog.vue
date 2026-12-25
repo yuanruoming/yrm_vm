@@ -13,7 +13,7 @@ const inGB = (bytes) => Number((bytes / GB).toFixed(2))
 
 const now = ref(null)
 const options = ref(null)
-const form = reactive({ cpus: '', memory: '', disk: '', iso: '' })
+const form = reactive({ cpus: '', memory: '', disk: '', iso: '', autostart: false })
 const error = ref('')
 const busy = ref(false)
 const loading = ref(false)
@@ -28,7 +28,7 @@ async function load() {
     error.value = o.isoError ? o.isoError.charAt(0).toUpperCase() + o.isoError.slice(1) : ''
     if (now.value) return
     now.value = c
-    Object.assign(form, { cpus: c.cpus, memory: inGB(c.memory), disk: c.disk ? inGB(c.disk) : '', iso: c.iso })
+    Object.assign(form, { cpus: c.cpus, memory: inGB(c.memory), disk: c.disk ? inGB(c.disk) : '', iso: c.iso, autostart: c.autostart })
   } catch (e) {
     error.value = e.message
   } finally {
@@ -38,7 +38,7 @@ async function load() {
 watch(() => props.vm?.id, (id) => {
   if (!id) return
   now.value = options.value = null
-  Object.assign(form, { cpus: '', memory: '', disk: '', iso: '' })
+  Object.assign(form, { cpus: '', memory: '', disk: '', iso: '', autostart: false })
   error.value = ''
   load()
 })
@@ -61,7 +61,7 @@ async function save() {
   try {
     await apiFetch(`/api/vms/${id}/config`, {
       method: 'PUT',
-      body: JSON.stringify({ cpus: form.cpus, memory: bytes(form.memory, now.value.memory), disk, iso: form.iso }),
+      body: JSON.stringify({ cpus: form.cpus, memory: bytes(form.memory, now.value.memory), disk, iso: form.iso, autostart: form.autostart }),
     })
     toast.success(`${name} saved`, { name })
     emit('close')
@@ -90,6 +90,7 @@ async function save() {
       <label class="field"><span>Memory (GB)</span><input v-model.number="form.memory" class="text-in" type="number" min="0.12" step="any" required :disabled="!now" /><em>{{ options ? `${memory(options.memoryFree)} free` : '' }}</em></label>
       <label class="field"><span>Disk (GB)</span><input v-model.number="form.disk" class="text-in" type="number" step="any" required :disabled="!now?.disk" /><em>{{ now?.disk ? `${memory(now.disk)} now` : '' }}</em></label>
     </div>
+    <label class="check ev-auto"><input v-model="form.autostart" type="checkbox" :disabled="!now" />Start with the host</label>
     <template #footer>
       <button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>
       <button type="submit" class="btn primary" :class="{ busy }" :disabled="busy || !now">Save</button>
@@ -99,5 +100,6 @@ async function save() {
 <style scoped>
 .ev-iso { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .ev-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.ev-auto { align-self: flex-start; }
 .field em { min-height: 15px; font-size: var(--fs-xs); }
 </style>

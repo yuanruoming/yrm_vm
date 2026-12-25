@@ -18,11 +18,12 @@ const KeepISO = "*"
 
 // Config is what can be changed about a virtual machine.
 type Config struct {
-	CPUs    int    `json:"cpus"`
-	Memory  int64  `json:"memory"`
-	Disk    int64  `json:"disk"` // 0: it has none, or more than one
-	ISO     string `json:"iso"`  // name in the folder, KeepISO or ""
-	ISOName string `json:"isoName"`
+	CPUs      int    `json:"cpus"`
+	Memory    int64  `json:"memory"`
+	Disk      int64  `json:"disk"` // 0: it has none, or more than one
+	ISO       string `json:"iso"`  // name in the folder, KeepISO or ""
+	ISOName   string `json:"isoName"`
+	Autostart bool   `json:"autostart"` // starts with the host
 }
 
 // The definition is changed as text, so that everything this panel does not know stays.
@@ -201,6 +202,11 @@ func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, *Di
 			c.ISO = c.ISOName
 		}
 	}
+	autostart, err := l.DomainGetAutostart(d)
+	if err != nil {
+		return c, "", nil, err
+	}
+	c.Autostart = autostart == 1
 	disks, err := h.disks(l, d)
 	if err != nil {
 		return c, "", nil, err
@@ -246,6 +252,9 @@ func (h *Host) Edit(id string, want Config) error {
 	if _, err := l.DomainDefineXML(setResolution(setSize(desc, want.CPUs, want.Memory))); err != nil {
 		return err
 	}
+	if err := setAutostart(l, d, desc, want.Autostart); err != nil {
+		return fmt.Errorf("the start with the host could not be changed: %w", err)
+	}
 	if want.Disk > now.Disk {
 		vol, err := l.StorageVolLookupByPath(disk.Path)
 		if err == nil {
@@ -257,6 +266,49 @@ func (h *Host) Edit(id string, want Config) error {
 	}
 	log.Printf("[vm] edited %s", d.Name)
 	return nil
+}
+
+// networksOf lists the libvirt networks a virtual machine is connected to.
+func networksOf(desc string) ([]string, error) {
+	var x struct {
+		Interfaces []struct {
+			Source struct {
+				Network string `xml:"network,attr"`
+			} `xml:"source"`
+		} `xml:"devices>interface"`
+	}
+	if err := xml.Unmarshal([]byte(desc), &x); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, i := range x.Interfaces {
+		if n := i.Source.Network; n != "" && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// setAutostart makes a virtual machine start with the host, or not. Its networks have to
+// start as well, otherwise it could not. They stay that way: others may use them.
+func setAutostart(l *libvirt.Libvirt, d libvirt.Domain, desc string, on bool) error {
+	if !on {
+		return l.DomainSetAutostart(d, 0)
+	}
+	networks, err := networksOf(desc)
+	if err != nil {
+		return err
+	}
+	for _, name := range networks {
+		n, err := l.NetworkLookupByName(name)
+		if err == nil {
+			err = l.NetworkSetAutostart(n, 1)
+		}
+		if err != nil {
+			return fmt.Errorf("network %s: %w", name, err)
+		}
+	}
+	return l.DomainSetAutostart(d, 1)
 }
 
 func (c Config) check(now Config, o Options) error {

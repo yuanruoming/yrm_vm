@@ -79,3 +79,10 @@ func TestSetResolution(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworksOf(t *testing.T) {
+	got, err := networksOf(`<domain><devices><interface type='network'><source network='lan'/></interface><interface type='bridge'><source bridge='br0'/></interface><interface type='network'><source network='default'/></interface><interface type='network'><source network='lan'/></interface></devices></domain>`)
+	if err != nil || strings.Join(got, " ") != "lan default" {
+		t.Errorf("%v %v", got, err)
+	}
+}
