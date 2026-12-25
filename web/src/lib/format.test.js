@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { memory, rate, usage } from './format.js'
+import { dateTime, memory, rate, usage } from './format.js'
 
 test('sizes and rates', () => {
   const GB = 2 ** 30
@@ -9,4 +9,5 @@ test('sizes and rates', () => {
   assert.equal(usage(100 * 2 ** 20, GB / 2), '100 / 512 MB')
   assert.equal(memory(GB / 4), '256 MB')
   assert.deepEqual([0, 999, 1000, 1024 * 500, 2 ** 21].map(rate), ['0 B/s', '999 B/s', '1.0 KB/s', '500 KB/s', '2.0 MB/s'])
+  assert.equal(dateTime(new Date(2026, 0, 5, 8, 3)), '2026-01-05 08:03')
 })

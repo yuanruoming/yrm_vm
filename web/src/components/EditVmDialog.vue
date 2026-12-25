@@ -51,12 +51,17 @@ const bytes = (value, before) => (value === inGB(before) ? before : Math.round(v
 async function save() {
   if (busy.value) return
   error.value = ''
+  const disk = now.value.disk ? bytes(form.disk, now.value.disk) : 0
+  if (disk < now.value.disk) {
+    error.value = 'A disk can only become larger'
+    return
+  }
   busy.value = true
   const { id, name } = props.vm
   try {
     await apiFetch(`/api/vms/${id}/config`, {
       method: 'PUT',
-      body: JSON.stringify({ cpus: form.cpus, memory: bytes(form.memory, now.value.memory), disk: now.value.disk ? bytes(form.disk, now.value.disk) : 0, iso: form.iso }),
+      body: JSON.stringify({ cpus: form.cpus, memory: bytes(form.memory, now.value.memory), disk, iso: form.iso }),
     })
     toast.success(`${name} saved`, { name })
     emit('close')
@@ -83,7 +88,7 @@ async function save() {
     <div class="ev-row">
       <label class="field"><span>CPUs</span><input v-model.number="form.cpus" class="text-in" type="number" min="1" :max="options?.cpus" step="1" required :disabled="!now" /><em>{{ options ? `${options.cpus} on the host` : '' }}</em></label>
       <label class="field"><span>Memory (GB)</span><input v-model.number="form.memory" class="text-in" type="number" min="0.12" step="any" required :disabled="!now" /><em>{{ options ? `${memory(options.memoryFree)} free` : '' }}</em></label>
-      <label class="field"><span>Disk (GB)</span><input v-model.number="form.disk" class="text-in" type="number" :min="now?.disk ? inGB(now.disk) : 0" step="any" required :disabled="!now?.disk" /><em>{{ now?.disk ? 'Can only grow' : '' }}</em></label>
+      <label class="field"><span>Disk (GB)</span><input v-model.number="form.disk" class="text-in" type="number" step="any" required :disabled="!now?.disk" /><em>{{ now?.disk ? `${memory(now.disk)} now` : '' }}</em></label>
     </div>
     <template #footer>
       <button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>

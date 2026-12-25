@@ -8,7 +8,7 @@ import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps({ vm: Object, live: Boolean })
-const emit = defineEmits(['open', 'edit'])
+const emit = defineEmits(['open', 'edit', 'snapshots'])
 const main = computed(() => mainAction(props.vm))
 const busy = computed(() => !!host.busy[props.vm.id])
 const on = computed(() => isOn(props.vm))
@@ -48,6 +48,7 @@ onBeforeUnmount(() => {
 const connectItem = computed(() => ({ label: 'Connect', icon: 'window', disabled: !on.value, action: () => emit('open') }))
 const more = computed(() => [
   { label: 'Edit', icon: 'edit', disabled: on.value || busy.value, action: () => emit('edit') },
+  { label: 'Snapshots', icon: 'archive', disabled: on.value || busy.value, action: () => emit('snapshots') },
   { label: 'Start from ISO', icon: 'play', disabled: on.value || busy.value, action: () => run(props.vm, 'start-iso') },
   { sep: true },
   ...moreActions(props.vm),
@@ -57,12 +58,12 @@ const more = computed(() => [
 const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: () => run(props.vm, main.value.action) }))
 </script>
 <template>
-  <article class="vm" :class="{ on }" @click="on && emit('open')" @contextmenu="openContextMenu($event, [connectItem, mainItem, ...more])">
+  <article class="vm" @contextmenu="openContextMenu($event, [connectItem, mainItem, ...more])">
     <header class="vm-head">
-      <span class="vm-screen"><img v-if="picture" :src="picture" alt="" /><Icon v-else name="window" :size="20" /></span>
+      <span class="vm-screen" :class="{ on }" @click="on && emit('open')"><img v-if="picture" :src="picture" alt="" /><Icon v-else name="window" :size="20" /></span>
       <span class="vm-name">{{ vm.name }}</span>
       <span class="pill" :class="vm.state"><i></i>{{ STATES[vm.state] }}</span>
-      <div class="vm-actions" @click.stop>
+      <div class="vm-actions">
         <button class="btn primary" :disabled="!on" @click="emit('open')"><Icon name="window" :size="13" />Connect</button>
         <button class="btn main" :class="[main.cls, { busy }]" :disabled="busy" @click="run(vm, main.action)"><Icon :name="main.icon" :size="12" />{{ main.label }}</button>
         <ActionMenu :items="more" />
@@ -77,11 +78,11 @@ const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: 
   </article>
 </template>
 <style scoped>
-.vm { border: 1px solid var(--c-border); border-radius: var(--r-lg); background: rgba(20, 25, 38, .72); overflow: hidden; transition: border-color .12s ease; }
-.vm.on { cursor: pointer; }
-.vm:hover { border-color: var(--c-border-strong); }
+.vm { border: 1px solid var(--c-border); border-radius: var(--r-lg); background: rgba(20, 25, 38, .72); overflow: hidden; }
 .vm-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; background: rgba(255, 255, 255, .035); }
 .vm-screen { width: 96px; height: 60px; flex: none; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--c-border); border-radius: 9px; background: #06080d; color: var(--c-text-3); }
+.vm-screen.on { cursor: pointer; transition: border-color .12s ease; }
+.vm-screen.on:hover { border-color: var(--c-border-strong); }
 .vm-screen img { width: 100%; height: 100%; object-fit: contain; }
 .vm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
 .vm-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex: none; }

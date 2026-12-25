@@ -136,6 +136,22 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, "delete "+id, map[string]bool{"ok": true}, s.host.Delete(id, body.Disks))
 }
 
+func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
+	list, err := s.host.Snapshots(chi.URLParam(r, "id"))
+	s.answer(w, "snapshots", map[string]any{"snapshots": list}, err)
+}
+
+func (s *Server) snapshotHandler(what string, do func(id, name string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Name string }
+		if !readJSON(w, r, 64<<10, &body) {
+			return
+		}
+		id := chi.URLParam(r, "id")
+		s.answer(w, what+" snapshot "+strconv.Quote(body.Name)+" of "+id, map[string]bool{"ok": true}, do(id, body.Name))
+	}
+}
+
 // handlePicture serves a small picture of the screen, for the list.
 func (s *Server) handlePicture(w http.ResponseWriter, r *http.Request) {
 	data, err := s.host.Picture(chi.URLParam(r, "id"))

@@ -161,7 +161,7 @@ export async function remove(vm) {
   const files = disks.map((d) => `${d.name} (${memory(d.used)})`).join(', ')
   if (!(await confirmDialog({
     title: `Delete ${name}?`,
-    message: files ? `This also deletes its disk for good: ${files}. ISO files are kept.` : 'It has no disk of its own. ISO files are kept.',
+    message: files ? `This also deletes its disk for good, with all snapshots: ${files}. ISO files are kept.` : 'It has no disk of its own. ISO files are kept.',
     confirmText: 'Delete',
     danger: true,
   }))) return

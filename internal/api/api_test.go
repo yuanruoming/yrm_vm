@@ -101,6 +101,23 @@ func (f *fakeHost) Delete(_ string, confirmed []string) error {
 	return nil
 }
 
+func (f *fakeHost) Snapshots(string) ([]virt.Snapshot, error) {
+	return []virt.Snapshot{{Name: "clean"}}, nil
+}
+
+func (f *fakeHost) CreateSnapshot(_, name string) error { return known(name, "new") }
+
+func (f *fakeHost) RestoreSnapshot(_, name string) error { return known(name, "clean") }
+
+func (f *fakeHost) DeleteSnapshot(_, name string) error { return known(name, "clean") }
+
+func known(name, want string) error {
+	if name != want {
+		return virt.Invalid("wrong name")
+	}
+	return nil
+}
+
 type client struct {
 	t    *testing.T
 	base string
@@ -226,6 +243,13 @@ func TestCreateAndDelete(t *testing.T) {
 		{c, "GET", "/api/vms/a/config", nil, 200},
 		{c, "PUT", "/api/vms/a/config", virt.Config{CPUs: 1}, 200},
 		{c, "PUT", "/api/vms/a/config", virt.Config{}, 400},
+		{stranger, "GET", "/api/vms/a/snapshots", nil, 401},
+		{stranger, "POST", "/api/vms/a/snapshots/restore", map[string]string{"name": "clean"}, 401},
+		{c, "GET", "/api/vms/a/snapshots", nil, 200},
+		{c, "POST", "/api/vms/a/snapshots", map[string]string{"name": "new"}, 200},
+		{c, "POST", "/api/vms/a/snapshots/restore", map[string]string{"name": "clean"}, 200},
+		{c, "POST", "/api/vms/a/snapshots/restore", map[string]string{"name": "gone"}, 400},
+		{c, "DELETE", "/api/vms/a/snapshots", map[string]string{"name": "clean"}, 200},
 		{c, "DELETE", "/api/vms/a", map[string]any{}, 400},
 		{c, "DELETE", "/api/vms/a", map[string]any{"disks": []string{"/d/a.qcow2"}}, 200},
 	} {

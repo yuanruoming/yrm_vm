@@ -33,6 +33,10 @@ type Host interface {
 	Edit(id string, want virt.Config) error
 	Disks(id string) ([]virt.Disk, error)
 	Delete(id string, confirmed []string) error
+	Snapshots(id string) ([]virt.Snapshot, error)
+	CreateSnapshot(id, name string) error
+	RestoreSnapshot(id, name string) error
+	DeleteSnapshot(id, name string) error
 }
 
 // Server holds the dependencies of the handlers.
@@ -77,6 +81,10 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 			p.Put("/vms/{id}/config", s.handleEdit)
 			p.Get("/vms/{id}/disks", s.handleDisks)
 			p.Delete("/vms/{id}", s.handleDelete)
+			p.Get("/vms/{id}/snapshots", s.handleSnapshots)
+			p.Post("/vms/{id}/snapshots", s.snapshotHandler("create", s.host.CreateSnapshot))
+			p.Delete("/vms/{id}/snapshots", s.snapshotHandler("delete", s.host.DeleteSnapshot))
+			p.Post("/vms/{id}/snapshots/restore", s.snapshotHandler("restore", s.host.RestoreSnapshot))
 			p.Post("/vms/{id}/{action}", s.handleAction)
 			p.Get("/vms/{id}/screen", s.handleScreen)
 			p.Get("/vms/{id}/picture", s.handlePicture)
