@@ -23,23 +23,22 @@ const link = reactive({ state: 'idle', reason: '' }) // idle | connecting | conn
 let rfb = null
 
 const MODE = 'yrm_vm_fit'
-const fit = ref(localStorage.getItem(MODE) !== '0')
-watch(fit, (yes) => {
-  localStorage.setItem(MODE, yes ? '1' : '0')
+const fit = ref(localStorage.getItem(MODE) === '1')
+watch(fit, (yes) => localStorage.setItem(MODE, yes ? '1' : '0'))
+const scaled = computed(() => fit.value || isPhone.value) // phones have no switch
+watch(scaled, (yes) => {
   if (rfb) rfb.scaleViewport = yes
   arrange()
   focus()
 })
 
-// At 100% a screen that is too large scrolls. It starts at the bottom left, where a console
-// has its cursor.
+// At 100% a screen that is too large scrolls.
 function arrange() {
   const scroller = target.value?.firstElementChild
   const canvas = scroller?.querySelector('canvas')
   if (!canvas) return
-  const room = fit.value ? { bottom: 0, right: 0 } : roomForBars({ width: canvas.offsetWidth, height: canvas.offsetHeight }, target.value.getBoundingClientRect())
+  const room = scaled.value ? { bottom: 0, right: 0 } : roomForBars({ width: canvas.offsetWidth, height: canvas.offsetHeight }, target.value.getBoundingClientRect())
   scroller.style.padding = `0 ${room.right}px ${room.bottom}px 0`
-  scroller.scrollTo(0, scroller.scrollHeight)
 }
 const sizes = new ResizeObserver(arrange)
 
@@ -53,7 +52,7 @@ function connect() {
   ws.addEventListener('close', (e) => { reason = e.reason })
   const mine = new RFB(target.value, ws)
   rfb = mine
-  mine.scaleViewport = fit.value
+  mine.scaleViewport = scaled.value
   mine.background = 'transparent'
   sizes.disconnect()
   sizes.observe(target.value)

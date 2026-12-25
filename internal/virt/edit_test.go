@@ -67,3 +67,15 @@ func TestConfigCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestSetResolution(t *testing.T) {
+	for desc, want := range map[string]string{
+		"<model type='vga' vram='16384' heads='1' primary='yes'/>": "<model type='vga' vram='16384' heads='1' primary='yes'>" + resolution + "</model>",
+		"<model type='vga'><resolution x='800' y='600'/></model>":  "<model type='vga'><resolution x='800' y='600'/></model>",
+		"<model type='virtio'/><model type='qxl' ram='65536'/>":    "<model type='virtio'/><model type='qxl' ram='65536'/>",
+	} {
+		if got := setResolution(desc); got != want {
+			t.Errorf("%s = %s", desc, got)
+		}
+	}
+}

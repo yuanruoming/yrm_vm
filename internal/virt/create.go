@@ -436,8 +436,8 @@ func (s Spec) domain(disk, iso string, kvm bool) string {
     <channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>
     <input type='tablet' bus='usb'/>
     <graphics type='vnc'><listen type='socket'/></graphics>
-    <video><model type='vga'/></video>
+    <video><model type='vga'>%s</model></video>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
   </devices>
-</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, escape(disk), isoSource(iso), nic)
+</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, escape(disk), isoSource(iso), nic, resolution)
 }

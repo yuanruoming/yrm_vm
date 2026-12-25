@@ -36,6 +36,7 @@ var (
 	bootElement   = regexp.MustCompile(`\s*<boot (?:dev|order)=[^>]*/>`)
 	memoryElement = regexp.MustCompile(`<(memory|currentMemory)\b[^>]*>\d+</`)
 	vcpuElement   = regexp.MustCompile(`<vcpu\b[^>]*>\d+</vcpu>`)
+	plainScreen   = regexp.MustCompile(`(<model type=['"]vga['"][^>]*?)\s*/>`)
 )
 
 func isCDROM(block string) bool { return cdromStart.MatchString(block) }
@@ -112,6 +113,15 @@ func setISO(desc, file string) (string, error) {
 func setSize(desc string, cpus int, memory int64) string {
 	desc = memoryElement.ReplaceAllString(desc, fmt.Sprintf("<$1 unit='KiB'>%d</", memory>>10))
 	return vcpuElement.ReplaceAllString(desc, fmt.Sprintf("<vcpu placement='static'>%d</vcpu>", cpus))
+}
+
+// resolution is what a system uses until it is told otherwise. QEMU's own 1280x800 does not
+// fit into a window on a laptop, and a console cannot be made smaller without a blur.
+const resolution = "<resolution x='1152' y='640'/>"
+
+// setResolution leaves a screen alone that already has one.
+func setResolution(desc string) string {
+	return plainScreen.ReplaceAllString(desc, "$1>"+resolution+"</model>")
 }
 
 // isoFirst changes the boot order: CD drive, then the first disk.
@@ -233,7 +243,7 @@ func (h *Host) Edit(id string, want Config) error {
 			return err
 		}
 	}
-	if _, err := l.DomainDefineXML(setSize(desc, want.CPUs, want.Memory)); err != nil {
+	if _, err := l.DomainDefineXML(setResolution(setSize(desc, want.CPUs, want.Memory))); err != nil {
 		return err
 	}
 	if want.Disk > now.Disk {
