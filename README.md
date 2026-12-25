@@ -2,7 +2,18 @@
 
 A small web panel for virtual machines on one Debian host: KVM / libvirt underneath, the screen in the browser. Built for one person on a home network.
 
-**Status: in development.** It creates virtual machines from an ISO, changes their CPUs, memory, disk size and ISO, starts, shuts down, restarts and deletes them, and shows their screen (full screen, Ctrl+Shift+V types the clipboard, Ctrl+Alt+Del). The plan is in `PLAN.md` (Chinese).
+## Features
+
+- Create a virtual machine from an ISO; change its CPUs, memory, disk size and ISO later
+- Start, shut down, restart, force off, start once from the ISO, start with the host
+- The screen in the page: full screen, Ctrl+Shift+V types the clipboard, Ctrl+Alt+Del
+- Snapshots of a virtual machine that is off: create, restore, delete
+- CPU, memory, disk and network usage of each virtual machine
+- NAT, a libvirt network or an existing bridge
+
+## Setup
+
+Step by step for Debian 13: `DEPLOY.md` (Chinese).
 
 - Needs libvirt and QEMU on the host. The panel itself runs in Docker: see `docker-compose.yml`, port 10445.
 - The screen needs a VNC display that listens on a socket: `<graphics type='vnc'><listen type='socket'/></graphics>`.

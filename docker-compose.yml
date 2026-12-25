@@ -2,7 +2,7 @@ name: yrm_vm
 
 services:
   yrm_vm:
-    image: ghcr.io/yuanruoming/yrm_vm:latest
+    image: ghcr.io/yuanruoming/yrm_vm:1 # released versions only; :latest follows main
     container_name: yrm_vm
     restart: unless-stopped
     logging:
