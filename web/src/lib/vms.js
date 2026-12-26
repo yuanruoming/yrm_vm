@@ -158,10 +158,14 @@ export async function remove(vm) {
     toast.error(`Could not delete ${name}: ${e.message}`, { name })
     return
   }
-  const files = disks.map((d) => `${d.name} (${memory(d.used)})`).join(', ')
+  const lines = (list) => list.map((d) => (d.missing ? d.path : `${d.path} (${memory(d.used)})`)).join('\n')
+  const here = disks.filter((d) => !d.missing)
+  const away = disks.filter((d) => d.missing)
+  const parts = [here.length ? `This also deletes, with all snapshots:\n${lines(here)}` : 'No disk is deleted.']
+  if (away.length) parts.push(`Not deleted, folder unavailable:\n${lines(away)}`)
   if (!(await confirmDialog({
     title: `Delete ${name}?`,
-    message: files ? `This also deletes its disk for good, with all snapshots: ${files}. ISO files are kept.` : 'It has no disk of its own. ISO files are kept.',
+    message: `${parts.join('\n\n')}\n\nISO files are kept.`,
     confirmText: 'Delete',
     danger: true,
   }))) return

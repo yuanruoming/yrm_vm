@@ -2,7 +2,10 @@ package virt
 
 import (
 	"encoding/xml"
+	"errors"
+	"fmt"
 	"log"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +23,8 @@ type Snapshot struct {
 var (
 	snapshotName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 :._-]{0,49}$`)
 	onlyDigits   = regexp.MustCompile(`^[0-9]+$`)
+
+	domainElement = regexp.MustCompile(`(?s)<domain\b.*?</domain>`)
 )
 
 func checkSnapshotName(name string) error {
@@ -94,6 +99,13 @@ func (h *Host) CreateSnapshot(id, name string) error {
 	if slices.ContainsFunc(list, func(s Snapshot) bool { return s.Name == name }) {
 		return Invalid("there already is a snapshot with this name")
 	}
+	desc, err := l.DomainGetXMLDesc(d, libvirt.DomainXMLInactive)
+	if err != nil {
+		return err
+	}
+	if err := h.checkFiles(l, desc, true); err != nil {
+		return err
+	}
 	if _, err := l.DomainSnapshotCreateXML(d, "<domainsnapshot><name>"+escape(name)+"</name></domainsnapshot>", 0); err != nil {
 		return err
 	}
@@ -101,21 +113,120 @@ func (h *Host) CreateSnapshot(id, name string) error {
 	return nil
 }
 
-// RestoreSnapshot goes back to a snapshot: the disks and the settings. The snapshot stays.
+// domainOf returns the definition kept in a snapshot.
+func domainOf(l *libvirt.Libvirt, s libvirt.DomainSnapshot) (string, error) {
+	desc, err := l.DomainSnapshotGetXMLDesc(s, 0)
+	if err != nil {
+		return "", err
+	}
+	if desc = domainElement.FindString(desc); desc == "" {
+		return "", errors.New("the snapshot has no definition")
+	}
+	return desc, nil
+}
+
+// checkFiles makes sure that the disks can be reached. libvirt goes through them one by one:
+// if the second is not there it reports a failure, with the first already changed.
+func (h *Host) checkFiles(l *libvirt.Libvirt, desc string, all bool) error {
+	files, err := diskFiles(desc)
+	if err != nil {
+		return err
+	}
+	folders, err := h.folders(l)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		i := indexFolder(folders, path.Dir(file))
+		if i < 0 {
+			continue // libvirt cannot tell
+		}
+		if !folders[i].Available {
+			return Invalid(folders[i].Path + " is unavailable")
+		}
+		if _, err := l.StorageVolLookupByPath(file); err != nil && all {
+			return Invalid(file + " is missing")
+		}
+	}
+	return nil
+}
+
+// notInSnapshot protects the disks of snapshots: without one of them a snapshot is useless.
+func notInSnapshot(l *libvirt.Libvirt, d libvirt.Domain, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	list, _, err := l.DomainListAllSnapshots(d, 1, 0)
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		desc, err := domainOf(l, s)
+		if err != nil {
+			return err
+		}
+		in, err := diskFiles(desc)
+		if err != nil {
+			return err
+		}
+		for _, file := range files {
+			if slices.Contains(in, file) {
+				return Invalid(path.Base(file) + ` is part of the snapshot "` + s.Name + `". Delete the snapshot first`)
+			}
+		}
+	}
+	return nil
+}
+
+// RestoreSnapshot goes back to a snapshot: the disks and the settings. The snapshot stays,
+// and so do disks that were added later: libvirt alone would drop them from the definition.
 func (h *Host) RestoreSnapshot(id, name string) error {
-	return h.withSnapshot(id, name, "restored", func(l *libvirt.Libvirt, s libvirt.DomainSnapshot) error {
-		return l.DomainRevertToSnapshot(s, 0)
+	return h.withSnapshot(id, name, "restored", func(l *libvirt.Libvirt, d libvirt.Domain, s libvirt.DomainSnapshot) error {
+		desc, err := domainOf(l, s)
+		if err != nil {
+			return err
+		}
+		if err := h.checkFiles(l, desc, true); err != nil {
+			return err
+		}
+		const flags = libvirt.DomainXMLInactive | libvirt.DomainXMLSecure
+		before, err := l.DomainGetXMLDesc(d, flags)
+		if err != nil {
+			return err
+		}
+		if err := l.DomainRevertToSnapshot(s, 0); err != nil {
+			return err
+		}
+		now, err := l.DomainGetXMLDesc(d, flags)
+		if err != nil {
+			return err
+		}
+		kept, err := keepDisks(before, now)
+		if err == nil && kept != now {
+			_, err = l.DomainDefineXML(kept)
+		}
+		if err != nil {
+			return fmt.Errorf("it was restored, but without the disks that were added later: %w", err)
+		}
+		return nil
 	})
 }
 
 // DeleteSnapshot forgets a snapshot. The current state and the other snapshots stay.
 func (h *Host) DeleteSnapshot(id, name string) error {
-	return h.withSnapshot(id, name, "deleted", func(l *libvirt.Libvirt, s libvirt.DomainSnapshot) error {
+	return h.withSnapshot(id, name, "deleted", func(l *libvirt.Libvirt, _ libvirt.Domain, s libvirt.DomainSnapshot) error {
+		desc, err := domainOf(l, s)
+		if err != nil {
+			return err
+		}
+		if err := h.checkFiles(l, desc, false); err != nil {
+			return err
+		}
 		return l.DomainSnapshotDelete(s, 0)
 	})
 }
 
-func (h *Host) withSnapshot(id, name, done string, do func(*libvirt.Libvirt, libvirt.DomainSnapshot) error) error {
+func (h *Host) withSnapshot(id, name, done string, do func(*libvirt.Libvirt, libvirt.Domain, libvirt.DomainSnapshot) error) error {
 	h.createMu.Lock()
 	defer h.createMu.Unlock()
 	l, d, err := h.find(id)
@@ -137,7 +248,7 @@ func (h *Host) withSnapshot(id, name, done string, do func(*libvirt.Libvirt, lib
 	if err := mustBeOff(l, d); err != nil {
 		return err
 	}
-	if err := do(l, s); err != nil {
+	if err := do(l, d, s); err != nil {
 		return err
 	}
 	log.Printf("[vm] snapshot %q of %s %s", name, d.Name, done)

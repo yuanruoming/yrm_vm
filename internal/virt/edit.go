@@ -18,12 +18,13 @@ const KeepISO = "*"
 
 // Config is what can be changed about a virtual machine.
 type Config struct {
-	CPUs      int    `json:"cpus"`
-	Memory    int64  `json:"memory"`
-	Disk      int64  `json:"disk"` // 0: it has none, or more than one
-	ISO       string `json:"iso"`  // name in the folder, KeepISO or ""
-	ISOName   string `json:"isoName"`
-	Autostart bool   `json:"autostart"` // starts with the host
+	CPUs      int      `json:"cpus"`
+	Memory    int64    `json:"memory"`
+	Disks     []Disk   `json:"disks"`            // nil: leave them as they are
+	Delete    []string `json:"delete,omitempty"` // paths of disks to delete
+	ISO       string   `json:"iso"`              // name in the folder, KeepISO or ""
+	ISOName   string   `json:"isoName"`
+	Autostart bool     `json:"autostart"` // starts with the host
 }
 
 // The definition is changed as text, so that everything this panel does not know stays.
@@ -178,22 +179,22 @@ func (h *Host) Config(id string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	c, _, _, err := h.config(l, d)
+	c, _, err := h.config(l, d)
 	return c, err
 }
 
-func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, *Disk, error) {
+func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, error) {
 	var c Config
 	desc, err := l.DomainGetXMLDesc(d, libvirt.DomainXMLInactive|libvirt.DomainXMLSecure)
 	if err != nil {
-		return c, "", nil, err
+		return c, "", err
 	}
 	var x struct {
 		Memory int64 `xml:"memory"` // libvirt always answers in KiB
 		CPUs   int   `xml:"vcpu"`
 	}
 	if err := xml.Unmarshal([]byte(desc), &x); err != nil {
-		return c, "", nil, err
+		return c, "", err
 	}
 	c.CPUs, c.Memory = x.CPUs, x.Memory<<10
 	if file := isoPath(desc); file != "" {
@@ -204,21 +205,14 @@ func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, *Di
 	}
 	autostart, err := l.DomainGetAutostart(d)
 	if err != nil {
-		return c, "", nil, err
+		return c, "", err
 	}
 	c.Autostart = autostart == 1
-	disks, err := h.disks(l, d)
-	if err != nil {
-		return c, "", nil, err
-	}
-	if len(disks) != 1 {
-		return c, desc, nil, nil
-	}
-	c.Disk = disks[0].Size
-	return c, desc, &disks[0], nil
+	c.Disks, err = h.disks(l, d)
+	return c, desc, err
 }
 
-// Edit changes a virtual machine that is off. Disk 0 leaves the disk as it is.
+// Edit changes a virtual machine that is off.
 func (h *Host) Edit(id string, want Config) error {
 	h.createMu.Lock()
 	defer h.createMu.Unlock()
@@ -233,11 +227,14 @@ func (h *Host) Edit(id string, want Config) error {
 	if err != nil {
 		return err
 	}
-	now, desc, disk, err := h.config(l, d)
+	now, desc, err := h.config(l, d)
 	if err != nil {
 		return err
 	}
 	if err := want.check(now, o); err != nil {
+		return err
+	}
+	if err := notInSnapshot(l, d, want.Delete); err != nil {
 		return err
 	}
 	if want.ISO != KeepISO && want.ISO != now.ISO {
@@ -249,20 +246,54 @@ func (h *Host) Edit(id string, want Config) error {
 			return err
 		}
 	}
-	if _, err := l.DomainDefineXML(setResolution(setSize(desc, want.CPUs, want.Memory))); err != nil {
+	for _, file := range want.Delete {
+		desc = removeDisk(desc, file)
+	}
+	added, taken := []Disk{}, []string{}
+	for _, disk := range want.Disks {
+		if disk.Path == "" {
+			added = append(added, disk)
+		}
+	}
+	for _, disk := range now.Disks {
+		taken = append(taken, disk.Name)
+	}
+	files, err := h.createDisks(l, d.Name, added, false, o.Folders, taken)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if desc, err = addDisk(desc, file); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		_, err = l.DomainDefineXML(setResolution(setSize(desc, want.CPUs, want.Memory)))
+	}
+	if err != nil {
+		_ = deleteFiles(l, files)
 		return err
 	}
 	if err := setAutostart(l, d, desc, want.Autostart); err != nil {
 		return fmt.Errorf("the start with the host could not be changed: %w", err)
 	}
-	if want.Disk > now.Disk {
+	for _, disk := range want.Disks {
+		i := indexDisk(now.Disks, disk.Path)
+		if i < 0 || disk.Size <= now.Disks[i].Size {
+			continue
+		}
 		vol, err := l.StorageVolLookupByPath(disk.Path)
 		if err == nil {
-			err = l.StorageVolResize(vol, uint64(want.Disk), 0)
+			err = l.StorageVolResize(vol, uint64(disk.Size), 0)
 		}
 		if err != nil {
-			return fmt.Errorf("everything was saved except the disk size: %w", err)
+			return fmt.Errorf("everything was saved except the size of %s: %w", disk.Path, err)
 		}
+	}
+	// Last: whatever went wrong before, no data is gone.
+	gone := slices.DeleteFunc(slices.Clone(want.Delete), func(file string) bool { return now.Disks[indexDisk(now.Disks, file)].Missing })
+	if err := deleteFiles(l, gone); err != nil {
+		return fmt.Errorf("everything was saved, but %w", err)
 	}
 	log.Printf("[vm] edited %s", d.Name)
 	return nil
@@ -318,14 +349,60 @@ func (c Config) check(now Config, o Options) error {
 	switch {
 	case c.ISO != "" && c.ISO != now.ISO && !slices.ContainsFunc(o.ISOs, func(i ISO) bool { return i.Name == c.ISO }):
 		return Invalid("this ISO no longer exists")
-	case c.Disk == 0 || c.Disk == now.Disk:
+	case c.Disks == nil && len(c.Delete) == 0:
 		return nil
-	case now.Disk == 0:
-		return Invalid("it does not have exactly one disk")
-	case c.Disk < now.Disk:
-		return Invalid("a disk can only become larger")
-	case c.Disk-now.Disk > o.DiskFree:
-		return Invalid("the host does not have that much free disk space")
 	}
-	return nil
+	return checkDisks(c.Disks, c.Delete, now.Disks, o.Folders)
+}
+
+func indexDisk(disks []Disk, file string) int {
+	return slices.IndexFunc(disks, func(d Disk) bool { return d.Path == file })
+}
+
+// checkDisks compares the disks asked for with those there are. Each of those has to be
+// named, to keep or to delete: a list that is out of date never deletes anything.
+func checkDisks(want []Disk, remove []string, now []Disk, folders []Folder) error {
+	if len(want) > maxDisks {
+		return Invalid(fmt.Sprintf("%d disks at most", maxDisks))
+	}
+	added, grow, seen := []Disk{}, map[string]int64{}, map[string]bool{}
+	for _, d := range want {
+		if d.Path == "" {
+			added = append(added, d)
+			continue
+		}
+		i := indexDisk(now, d.Path)
+		if i < 0 || seen[d.Path] {
+			return Invalid("its disks have changed. Try again")
+		}
+		seen[d.Path] = true
+		switch old := now[i]; {
+		case d.Size == old.Size:
+		case old.Fixed || old.Missing:
+			return Invalid("the size of " + old.Path + " cannot be changed")
+		case d.Size < old.Size:
+			return Invalid("a disk can only become larger")
+		default:
+			grow[old.Folder] += d.Size - old.Size
+		}
+	}
+	for _, file := range remove {
+		i := indexDisk(now, file)
+		if i < 0 || seen[file] {
+			return Invalid("its disks have changed. Try again")
+		}
+		seen[file] = true
+		switch {
+		case i == 0:
+			return Invalid("the first disk cannot be deleted")
+		case now[i].Fixed:
+			return Invalid(file + " cannot be deleted here")
+		case now[i].folderGone:
+			return Invalid(now[i].Folder + " is unavailable")
+		}
+	}
+	if len(seen) != len(now) {
+		return Invalid("its disks have changed. Try again")
+	}
+	return checkNew(added, grow, folders)
 }

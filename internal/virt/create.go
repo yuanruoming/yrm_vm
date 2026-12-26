@@ -52,7 +52,7 @@ type Options struct {
 	CPUs       int       `json:"cpus"`
 	Memory     int64     `json:"memory"`
 	MemoryFree int64     `json:"memoryFree"`
-	DiskFree   int64     `json:"diskFree"`
+	Folders    []Folder  `json:"folders"`
 }
 
 // Spec describes a new virtual machine.
@@ -61,7 +61,7 @@ type Spec struct {
 	ISO     string `json:"iso"`
 	CPUs    int    `json:"cpus"`
 	Memory  int64  `json:"memory"`  // bytes
-	Disk    int64  `json:"disk"`    // bytes
+	Disks   []Disk `json:"disks"`   // folder and size
 	Network string `json:"network"` // an ID from the options, "bridge:br0" or ""
 }
 
@@ -236,12 +236,7 @@ func (h *Host) Options() (Options, error) {
 	}
 	o.CPUs, o.Memory = int(cpus), int64(memory)<<10
 	o.MemoryFree = freeMemory(l)
-	pool, err := h.pool(l, imagesDir, "default")
-	if err != nil {
-		return o, fmt.Errorf("cannot use %s: %w", imagesDir, err)
-	}
-	_, _, _, free, err := l.StoragePoolGetInfo(pool)
-	o.DiskFree = int64(free)
+	o.Folders, err = h.folders(l)
 	return o, err
 }
 
@@ -272,16 +267,19 @@ func (s Spec) check(o Options) error {
 		return Invalid("the name may only have letters, digits, dots, dashes and underscores (50 at most)")
 	case !slices.ContainsFunc(o.ISOs, func(i ISO) bool { return i.Name == s.ISO }):
 		return Invalid("this ISO no longer exists")
-	case s.Disk < gb:
-		return Invalid("disk: 1 GB at least")
-	case s.Disk > o.DiskFree:
-		return Invalid("the host does not have that much free disk space")
+	case len(s.Disks) == 0:
+		return Invalid("it needs a disk")
+	case len(s.Disks) > maxDisks:
+		return Invalid(fmt.Sprintf("%d disks at most", maxDisks))
 	case strings.HasPrefix(s.Network, "bridge:"):
 		if !bridgeName.MatchString(s.Network) {
 			return Invalid("this is not the name of a bridge")
 		}
 	case s.Network != "" && !slices.ContainsFunc(o.Networks, func(n Network) bool { return n.ID == s.Network }):
 		return Invalid("this network no longer exists")
+	}
+	if err := checkNew(s.Disks, nil, o.Folders); err != nil {
+		return err
 	}
 	return checkSize(s.CPUs, s.Memory, o)
 }
@@ -298,7 +296,7 @@ func checkSize(cpus int, memory int64, o Options) error {
 	return nil
 }
 
-// Create makes a virtual machine with an empty disk and starts it from the ISO. When it
+// Create makes a virtual machine with empty disks and starts it from the ISO. When it
 // does not start, nothing is left behind.
 func (h *Host) Create(s Spec) (id string, err error) {
 	h.createMu.Lock()
@@ -331,33 +329,17 @@ func (h *Host) Create(s Spec) (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	pool, err := h.pool(l, imagesDir, "default")
+	files, err := h.createDisks(l, s.Name, s.Disks, true, o.Folders, nil)
 	if err != nil {
 		return "", err
-	}
-	file := s.Name + ".qcow2"
-	vols, _, err := l.StoragePoolListAllVolumes(pool, 1, 0)
-	if err != nil {
-		return "", err
-	}
-	if slices.ContainsFunc(vols, func(v libvirt.StorageVol) bool { return v.Name == file }) {
-		return "", Invalid("a disk called " + file + " is left from before. Choose another name")
-	}
-	vol, err := l.StorageVolCreateXML(pool, fmt.Sprintf(
-		`<volume><name>%s</name><capacity>%d</capacity><allocation>0</allocation><target><format type='qcow2'/></target></volume>`,
-		escape(file), s.Disk), 0)
-	if err != nil {
-		return "", fmt.Errorf("the disk could not be created: %w", err)
 	}
 	defer func() {
 		if err != nil {
-			if e := l.StorageVolDelete(vol, 0); e != nil {
-				log.Printf("[vm] %s was left behind: %v", vol.Key, e)
-			}
+			_ = deleteFiles(l, files)
 		}
 	}()
 	iso := o.ISOs[slices.IndexFunc(o.ISOs, func(i ISO) bool { return i.Name == s.ISO })].path
-	dom, err := l.DomainDefineXML(s.domain(vol.Key, iso, strings.Contains(caps, "<domain type='kvm'")))
+	dom, err := l.DomainDefineXML(s.domain(files, iso, strings.Contains(caps, "<domain type='kvm'")))
 	if err != nil {
 		return "", err
 	}
@@ -394,9 +376,9 @@ func escape(s string) string {
 	return b.String()
 }
 
-// domain describes the virtual machine to libvirt. The disk comes first in the boot order:
+// domain describes the virtual machine to libvirt. The first disk is first in the boot order:
 // while it is empty the ISO starts, afterwards the installed system does.
-func (s Spec) domain(disk, iso string, kvm bool) string {
+func (s Spec) domain(files []string, iso string, kvm bool) string {
 	kind, cpu := "qemu", ""
 	if kvm {
 		kind, cpu = "kvm", "<cpu mode='host-passthrough'/>"
@@ -406,6 +388,14 @@ func (s Spec) domain(disk, iso string, kvm bool) string {
 		nic = "<interface type='network'><source network='" + escape(name) + "'/><model type='virtio'/></interface>"
 	} else if name, ok := strings.CutPrefix(s.Network, "bridge:"); ok {
 		nic = "<interface type='bridge'><source bridge='" + escape(name) + "'/><model type='virtio'/></interface>"
+	}
+	disks := ""
+	for i, file := range files {
+		boot := ""
+		if i == 0 {
+			boot = "<boot order='1'/>"
+		}
+		disks += diskXML(file, "vd"+string(rune('a'+i)), boot) + "\n    "
 	}
 	return fmt.Sprintf(`<domain type='%s'>
   <name>%s</name>
@@ -419,13 +409,7 @@ func (s Spec) domain(disk, iso string, kvm bool) string {
   <on_reboot>restart</on_reboot>
   <on_crash>destroy</on_crash>
   <devices>
-    <disk type='file' device='disk'>
-      <driver name='qemu' type='qcow2' discard='unmap'/>
-      <source file='%s'/>
-      <target dev='vda' bus='virtio'/>
-      <boot order='1'/>
-    </disk>
-    <disk type='file' device='cdrom'>
+    %s<disk type='file' device='cdrom'>
       <driver name='qemu' type='raw'/>
       %s
       <target dev='sda' bus='sata'/>
@@ -439,5 +423,5 @@ func (s Spec) domain(disk, iso string, kvm bool) string {
     <video><model type='vga'>%s</model></video>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
   </devices>
-</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, escape(disk), isoSource(iso), nic, resolution)
+</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, disks, isoSource(iso), nic, resolution)
 }

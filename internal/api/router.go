@@ -29,6 +29,9 @@ type Host interface {
 	Screen(id string) (net.Conn, error)
 	Picture(id string) ([]byte, error)
 	Options() (virt.Options, error)
+	Folders() ([]virt.Folder, error)
+	AddFolder(dir string) error
+	RemoveFolder(dir string) error
 	Create(virt.Spec) (id string, err error)
 	Config(id string) (virt.Config, error)
 	Edit(id string, want virt.Config) error
@@ -77,6 +80,9 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 
 			p.Get("/events", s.handleEvents)
 			p.Get("/options", s.handleOptions)
+			p.Get("/folders", s.handleFolders)
+			p.Post("/folders", s.folderHandler("add", s.host.AddFolder))
+			p.Delete("/folders", s.folderHandler("remove", s.host.RemoveFolder))
 			p.Post("/vms", s.handleCreate)
 			p.Get("/vms/{id}/config", s.handleConfig)
 			p.Put("/vms/{id}/config", s.handleEdit)

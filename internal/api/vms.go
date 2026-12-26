@@ -99,6 +99,21 @@ func (s *Server) handleOptions(w http.ResponseWriter, _ *http.Request) {
 	s.answer(w, "options", o, err)
 }
 
+func (s *Server) handleFolders(w http.ResponseWriter, _ *http.Request) {
+	list, err := s.host.Folders()
+	s.answer(w, "folders", map[string]any{"folders": list}, err)
+}
+
+func (s *Server) folderHandler(what string, do func(dir string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Path string }
+		if !readJSON(w, r, 64<<10, &body) {
+			return
+		}
+		s.answer(w, what+" folder "+strconv.Quote(body.Path), map[string]bool{"ok": true}, do(body.Path))
+	}
+}
+
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var spec virt.Spec
 	if !readJSON(w, r, 64<<10, &spec) {

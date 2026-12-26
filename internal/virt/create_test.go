@@ -8,8 +8,8 @@ import (
 )
 
 func TestSpecCheck(t *testing.T) {
-	o := Options{ISOs: []ISO{{Name: "debian.iso"}}, Networks: []Network{{ID: "network:default"}}, CPUs: 4, Memory: 8 * gb, DiskFree: 50 * gb}
-	good := Spec{Name: "deb-13", ISO: "debian.iso", CPUs: 2, Memory: 2 * gb, Disk: 20 * gb, Network: "network:default"}
+	o := Options{ISOs: []ISO{{Name: "debian.iso"}}, Networks: []Network{{ID: "network:default"}}, CPUs: 4, Memory: 8 * gb, Folders: []Folder{{Path: imagesDir, Free: 50 * gb, Available: true}, {Path: "/data/vm", Free: 100 * gb}}}
+	good := Spec{Name: "deb-13", ISO: "debian.iso", CPUs: 2, Memory: 2 * gb, Disks: []Disk{{Folder: imagesDir, Size: 20 * gb}}, Network: "network:default"}
 	if err := good.check(o); err != nil {
 		t.Fatal(err)
 	}
@@ -21,9 +21,16 @@ func TestSpecCheck(t *testing.T) {
 		"too many CPUs":     func(s *Spec) { s.CPUs = 5 },
 		"too much memory":   func(s *Spec) { s.Memory = 9 * gb },
 		"negative memory":   func(s *Spec) { s.Memory = -1 },
-		"too large disk":    func(s *Spec) { s.Disk = 51 * gb },
-		"bad bridge name":   func(s *Spec) { s.Network = "bridge:br0'/>" },
-		"unknown network":   func(s *Spec) { s.Network = "network:other" },
+		"no disk":           func(s *Spec) { s.Disks = nil },
+		"too large disk":    func(s *Spec) { s.Disks = []Disk{{Folder: imagesDir, Size: 51 * gb}} },
+		"too large in all": func(s *Spec) {
+			s.Disks = []Disk{{Folder: imagesDir, Size: 30 * gb}, {Folder: imagesDir, Size: 30 * gb}}
+		},
+		"tiny disk":        func(s *Spec) { s.Disks = []Disk{{Folder: imagesDir, Size: 1}} },
+		"unknown folder":   func(s *Spec) { s.Disks = []Disk{{Folder: "/etc", Size: gb}} },
+		"unmounted folder": func(s *Spec) { s.Disks = []Disk{{Folder: "/data/vm", Size: gb}} },
+		"bad bridge name":  func(s *Spec) { s.Network = "bridge:br0'/>" },
+		"unknown network":  func(s *Spec) { s.Network = "network:other" },
 	} {
 		s := good
 		change(&s)
@@ -41,7 +48,7 @@ func TestSpecCheck(t *testing.T) {
 
 func TestDomain(t *testing.T) {
 	s := Spec{Name: "a", CPUs: 1, Memory: gb, Network: "bridge:br0"}
-	desc := s.domain("/d/a.qcow2", "/iso/it's <new> & big.iso", true)
+	desc := s.domain([]string{"/d/a.qcow2", "/e/it's-2.qcow2"}, "/iso/it's <new> & big.iso", true)
 	var x struct {
 		Type  string `xml:"type,attr"`
 		Disks []struct {
@@ -56,14 +63,14 @@ func TestDomain(t *testing.T) {
 	if err := xml.Unmarshal([]byte(desc), &x); err != nil {
 		t.Fatal(err)
 	}
-	if x.Type != "kvm" || x.Disks[1].Source.File != "/iso/it's <new> & big.iso" || x.Bridge.Name != "br0" {
+	if x.Type != "kvm" || x.Disks[2].Source.File != "/iso/it's <new> & big.iso" || x.Bridge.Name != "br0" {
 		t.Errorf("%+v", x)
 	}
 	files, err := diskFiles(desc)
-	if err != nil || !slices.Equal(files, []string{"/d/a.qcow2"}) {
+	if err != nil || !slices.Equal(files, []string{"/d/a.qcow2", "/e/it's-2.qcow2"}) {
 		t.Errorf("own disks: %v %v", files, err)
 	}
-	if s.Network = ""; strings.Contains(s.domain("", "", false), "<interface") {
+	if s.Network = ""; strings.Contains(s.domain(nil, "", false), "<interface") {
 		t.Error("connected without a network")
 	}
 }

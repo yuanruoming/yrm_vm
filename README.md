@@ -4,7 +4,8 @@ A small web panel for virtual machines on one Debian host: KVM / libvirt underne
 
 ## Features
 
-- Create a virtual machine from an ISO; change its CPUs, memory, disk size and ISO later
+- Create a virtual machine from an ISO; change its CPUs, memory, disks and ISO later
+- Several disks for each virtual machine, in folders on different drives
 - Start, shut down, restart, force off, start once from the ISO, start with the host
 - The screen in the page: full screen, Ctrl+Shift+V types the clipboard, Ctrl+Alt+Del
 - Snapshots of a virtual machine that is off: create, restore, delete

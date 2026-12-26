@@ -6,7 +6,7 @@ import (
 )
 
 func TestSetISO(t *testing.T) {
-	desc := Spec{Name: "a", CPUs: 1, Memory: gb}.domain("/d/a.qcow2", "/iso/old.iso", true)
+	desc := Spec{Name: "a", CPUs: 1, Memory: gb}.domain([]string{"/d/a.qcow2"}, "/iso/old.iso", true)
 	const odd = "/iso/it's & <new>.iso"
 	changed, err := setISO(desc, odd)
 	if err != nil || isoPath(changed) != odd {
@@ -48,17 +48,34 @@ func TestSetSize(t *testing.T) {
 }
 
 func TestConfigCheck(t *testing.T) {
-	o := Options{ISOs: []ISO{{Name: "b.iso"}}, CPUs: 4, Memory: 8 * gb, DiskFree: 10 * gb}
-	now := Config{CPUs: 1, Memory: gb, Disk: 20 * gb, ISO: "gone.iso"}
+	o := Options{ISOs: []ISO{{Name: "b.iso"}}, CPUs: 4, Memory: 8 * gb, Folders: []Folder{{Path: imagesDir, Free: 10 * gb, Available: true}}}
+	one, two, far := Disk{Path: imagesDir + "/a.qcow2", Folder: imagesDir, Size: 20 * gb}, Disk{Path: imagesDir + "/a-2.qcow2", Folder: imagesDir, Size: 5 * gb}, Disk{Path: "/x/b.img", Folder: "/x", Fixed: true}
+	now := Config{CPUs: 1, Memory: gb, Disks: []Disk{one, two, far}, ISO: "gone.iso"}
+	sized := func(d Disk, size int64) Disk { return Disk{Path: d.Path, Size: size * gb} }
+	fresh := func(size int64) Disk { return Disk{Folder: imagesDir, Size: size * gb} }
+	disks := func(remove []string, list ...Disk) Config {
+		return Config{CPUs: 1, Memory: gb, Disks: list, Delete: remove}
+	}
 	for name, c := range map[string]struct {
 		want Config
 		ok   bool
 	}{
 		"unchanged, ISO deleted": {now, true},
-		"disk left alone":        {Config{CPUs: 2, Memory: gb, ISO: "b.iso"}, true},
-		"no ISO, larger disk":    {Config{CPUs: 1, Memory: gb, Disk: 30 * gb}, true},
-		"smaller disk":           {Config{CPUs: 1, Memory: gb, Disk: 19 * gb}, false},
-		"disk too large":         {Config{CPUs: 1, Memory: gb, Disk: 31 * gb}, false},
+		"disks left alone":       {Config{CPUs: 2, Memory: gb, ISO: "b.iso"}, true},
+		"larger disk":            {disks(nil, sized(one, 30), two, far), true},
+		"new disk":               {disks(nil, one, two, far, fresh(10)), true},
+		"delete the second":      {disks([]string{two.Path}, one, far), true},
+		"smaller disk":           {disks(nil, sized(one, 19), two, far), false},
+		"disk too large":         {disks(nil, sized(one, 31), two, far), false},
+		"too large together":     {disks(nil, sized(one, 26), two, far, fresh(5)), false},
+		"one is not named":       {disks(nil, one, far), false},
+		"empty list":             {disks(nil, []Disk{}...), false},
+		"named twice":            {disks(nil, one, one, two, far), false},
+		"kept and deleted":       {disks([]string{two.Path}, one, two, far), false},
+		"delete the first":       {disks([]string{one.Path}, two, far), false},
+		"delete one elsewhere":   {disks([]string{far.Path}, one, two), false},
+		"enlarge one elsewhere":  {disks(nil, one, two, sized(far, 5)), false},
+		"someone else's disk":    {disks([]string{"/x/c.img"}, one, two, far), false},
 		"other file":             {Config{CPUs: 1, Memory: gb, ISO: "../x.iso"}, false},
 		"too many CPUs":          {Config{CPUs: 5, Memory: gb}, false},
 	} {
