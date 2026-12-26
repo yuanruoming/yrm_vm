@@ -63,6 +63,13 @@
 - 不做：硬盘 / 网卡 / CPU 型号选择、USB 和显卡直通、存储池管理、虚拟交换机、集群和迁移、定时备份、运行中的快照。
 - **Windows 11 押后**：用户很少用到，有真的需求才做。到时只加一个 `System：Linux / Windows`，其余（UEFI、TPM、驱动）自动配好。
 
+### Windows 的研究（2026-12-26，还没决定做）
+- 现在装不了：硬盘是 virtio，Windows 安装程序没有驱动，看不到硬盘；面板只有一个光驱，不能同时挂驱动盘。
+- 建议 `System：Linux / Windows`。选 Windows 时硬盘用 SATA、网卡用 e1000e（Windows 自带驱动），时钟用本地时间，其余和现在一样（BIOS）。快照和 Export 照旧能用。
+- Windows 11 要 UEFI + TPM，或在安装时跳过检查（`LabConfig`，微软不支持，也不保证更新）。
+- **UEFI + TPM 的快照不完整**（libvirt 11.3.0 实测，关机时）：libvirt 报成功，硬盘有还原，但 NVRAM 和 TPM 没有。`nvram format='qcow2'` 会被改回 raw。Export 目前也拒绝 UEFI 和 TPM。
+- 还没用真的 Windows ISO 装过。
+
 ## 验证结果
 2026-12-23 用户在测试 VM（Debian、libvirt 11.3.0）上用小验证程序测过，程序已删：
 - [x] 有 `/dev/kvm`，虚拟机能用 KVM 启动
@@ -70,7 +77,7 @@
 - [x] 容器能连 VNC 的 Unix socket，局域网 HTTP 下 Firefox 能看画面和打字
 - [x] Docker 和虚拟机同时运行时，NAT 下虚拟机能上网，也能打开 Transfer
 - [ ] 网桥下能上网（第 2 批做网络选项时测）
-- [ ] UEFI + TPM 的虚拟机，快照能完整还原（做 Windows 时再测）
+- [x] UEFI + TPM 的虚拟机，快照**不能**完整还原（2026-12-26，见 Windows 的研究）
 
 noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 
