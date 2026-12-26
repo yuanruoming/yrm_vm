@@ -48,22 +48,13 @@ watch(() => props.vm?.id, (id) => {
   load()
 })
 
-async function reloadFolders(done) {
-  try {
-    options.value.folders = (await apiFetch('/api/folders')).folders
-    done()
-  } catch (e) {
-    error.value = e.message
-  }
-}
-
 // The current ISO stays in the list when it is elsewhere or was deleted.
 const elsewhere = computed(() => now.value?.iso && !options.value?.isos.some((i) => i.name === now.value.iso))
 
 async function save() {
   if (busy.value) return
   error.value = ''
-  const wrong = problem(form.rows, options.value?.folders || [])
+  const wrong = problem(form.rows, options.value?.diskFree)
   if (wrong || !(form.cpus >= 1) || !(form.memory > 0)) {
     tab.value = wrong ? 'storage' : 'system'
     error.value = wrong || 'Enter the CPUs and the memory'
@@ -94,7 +85,7 @@ async function save() {
 </script>
 <template>
   <BaseModal :open="!!vm" :title="`Edit ${vm?.name || ''}`" :width="600" form :error="error" @close="busy || emit('close')" @submit="save">
-    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :folders="options?.folders" :ready="!!now" :height="280" @folders="reloadFolders">
+    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :free="options?.diskFree" :ready="!!now && !!options" :height="280">
       <div class="field">
         <label for="ev-iso">ISO</label>
         <div class="ev-iso">

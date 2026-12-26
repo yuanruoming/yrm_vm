@@ -103,7 +103,7 @@ func (h *Host) CreateSnapshot(id, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := h.checkFiles(l, desc, true); err != nil {
+	if err := h.checkFiles(l, desc); err != nil {
 		return err
 	}
 	if _, err := l.DomainSnapshotCreateXML(d, "<domainsnapshot><name>"+escape(name)+"</name></domainsnapshot>", 0); err != nil {
@@ -127,24 +127,19 @@ func domainOf(l *libvirt.Libvirt, s libvirt.DomainSnapshot) (string, error) {
 
 // checkFiles makes sure that the disks can be reached. libvirt goes through them one by one:
 // if the second is not there it reports a failure, with the first already changed.
-func (h *Host) checkFiles(l *libvirt.Libvirt, desc string, all bool) error {
+func (h *Host) checkFiles(l *libvirt.Libvirt, desc string) error {
 	files, err := diskFiles(desc)
 	if err != nil {
 		return err
 	}
-	folders, err := h.folders(l)
-	if err != nil {
+	if _, err := h.pool(l, imagesDir, "default"); err != nil {
 		return err
 	}
 	for _, file := range files {
-		i := indexFolder(folders, path.Dir(file))
-		if i < 0 {
+		if path.Dir(file) != imagesDir {
 			continue // libvirt cannot tell
 		}
-		if !folders[i].Available {
-			return Invalid(folders[i].Path + " is unavailable")
-		}
-		if _, err := l.StorageVolLookupByPath(file); err != nil && all {
+		if _, err := l.StorageVolLookupByPath(file); err != nil {
 			return Invalid(file + " is missing")
 		}
 	}
@@ -186,7 +181,7 @@ func (h *Host) RestoreSnapshot(id, name string) error {
 		if err != nil {
 			return err
 		}
-		if err := h.checkFiles(l, desc, true); err != nil {
+		if err := h.checkFiles(l, desc); err != nil {
 			return err
 		}
 		const flags = libvirt.DomainXMLInactive | libvirt.DomainXMLSecure
@@ -215,13 +210,6 @@ func (h *Host) RestoreSnapshot(id, name string) error {
 // DeleteSnapshot forgets a snapshot. The current state and the other snapshots stay.
 func (h *Host) DeleteSnapshot(id, name string) error {
 	return h.withSnapshot(id, name, "deleted", func(l *libvirt.Libvirt, _ libvirt.Domain, s libvirt.DomainSnapshot) error {
-		desc, err := domainOf(l, s)
-		if err != nil {
-			return err
-		}
-		if err := h.checkFiles(l, desc, false); err != nil {
-			return err
-		}
 		return l.DomainSnapshotDelete(s, 0)
 	})
 }

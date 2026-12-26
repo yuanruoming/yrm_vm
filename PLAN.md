@@ -54,15 +54,9 @@
 已完成：列表和开关机、画面、新建和删除、Edit、Start from ISO、快照、开机自动启动、`DEPLOY.md`。
 
 1.0 之后不主动加功能，只修 bug 和安全问题；实体服务器用一段时间，真的缺什么再谈。
-- **Storage**（用户 2026-12-26 要求并画了图）。**状态：第 1 批已写好并推送（2026-12-26），等用户实测；第 2 批还没开始**：
-  - 第 1 批：两个 Tab、多硬盘、Settings 的 Folders。第 2 批：Export / Import。
-  - 第 2 批写之前先测：面板容器看不到硬盘文件，导出的单一文件怎么产生。已测：libvirt 能列出子文件夹，进子文件夹要给它建一个临时的池。
-  - **两个 Tab 在 Edit 和 New VM 的窗口里**：`System`（ISO、CPU、内存、Start with the host）/ `Storage`。主页面不加 Tab、不加状态页。
-  - Storage：每行 `Disk 1`、文件夹选单、大小 GB、删除图标；`Add Disk` 在右上角，和 Tab 同一行。6 个以内不出现滚动条。已有的硬盘不能换文件夹，只能加大；第一个硬盘不能删；删除在 Save 时确认，文件一起删。
-  - 位置直接显示真实的文件夹（从 libvirt 读），不自己编 `Volume 1` 这种名字；只有 `/var/lib/libvirt/images` 显示成 `Default`（用户 2026-12-26：一堆路径看了不舒服）。
-  - `Export` / `Import`：整台虚拟机（所有硬盘 + 配置）一个文件，要先关机，少用但需要时要有。不包含 ISO、快照（快照待验证）。存成 `<文件夹>/<虚拟机>/<虚拟机>_日期.tar`，面板不列出来。
-  - Import：自己进文件夹找，有搜索；选好后每个硬盘各选文件夹，默认原来的，不在了就用 `/var/lib/libvirt/images`；空间不够不能导入；不能跳过硬盘。MAC 保留原来的，已被别台使用才换新的。
-  - 不格式化、不挂载实体硬盘。
+- **Storage**：只做多个虚拟硬盘，全部在 `/var/lib/libvirt/images`。
+  - 用户 2026-12-26 决定**不支持第二块实体硬盘**（Folders）：大部分虚拟机只用主硬盘，而别的位置会带来权限（`libvirt-qemu` 走不进 `/data`）、AppArmor、没挂上等问题。做好过又拿掉，代码在提交 `97edb94`。
+  - **Export / Import 有需要才做**：虚拟机主要拿来测试，坏了重装。DEMO 在 `../demo/vm-storage-demo.html`；还没解决怎么打包成一个文件（面板容器看不到硬盘文件）。
 
 **加选项的标准**：用户平时真的会用到，而且面板没办法替他决定。
 - 固定不显示：virtio 硬盘和网卡、qcow2、CPU 和实体机一样、q35、vga。少见的需求用 `virsh edit`，Edit 会保留。
@@ -124,24 +118,18 @@ noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 - 打开时把它用的 libvirt 网络也设成自动启动，否则虚拟机开不起来；关掉时网络不改，别的虚拟机可能在用。
 - 2026-12-25 在临时环境里重启整个系统验证过，用户的实体服务器上也确认了。
 
-## Storage 第 1 批的做法（多硬盘、Folders）
-- **Folders 就是 libvirt 的存储池**，不存进面板的数据库：名字 `yrm_vm_folder_N`；和 `/var/lib/libvirt/images` 不在同一个硬盘的叫 `yrm_vm_mount_N`。后者的总容量变成和系统盘一样时，表示硬盘没挂上、只剩空文件夹，当成 unavailable，不会写进系统盘。
-- 加文件夹时不会自动建立；移除只是从列表拿掉，文件不动；有虚拟机在用就不能移除。Settings 的 `Folders` 按钮用来看和移除（另一个窗口，直接放进 Settings 太高）。
-- **添加是一层层点选，不手打**；Storage 的文件夹选单最下面也有 `Add Folder…`，加完自动选上。浏览靠一个临时的存储池 `yrm_vm_browse`，看完就拆。`/etc`、`/proc` 等系统文件夹不列出，也不能加。
-- 新加的硬盘不预选文件夹（只有 Default 时例外）；New VM 不预选 ISO。
-- **权限**：虚拟机用 `libvirt-qemu`（64055）运行，路上每一层文件夹都要有通过（x）的权限。用户第一次测就卡在这里：`/data/vm` Permission denied。
-  - 添加时先检查，不行就给出要在服务器执行的 `sudo chmod o+x …`；创建、启动失败时也会说。
-  - **不自动改权限**：libvirt 只能设整个 mode，读不到也会清掉 setgid / sticky（已验证）。
-  - 用 YRM Docker 的 Files 建的文件夹会沿用上一层的权限，所以 `/data` 改过一次，之后在里面新建的不用再改。
-- **Network**：Edit 里也能换，网卡和 MAC 不变。有 libvirt 网桥时不显示手动填的 `Bridge`。多张网卡或特殊的显示 `Custom`，不能改。
+## Storage 的做法（多硬盘）
+- New VM 和 Edit 分成 `System` / `Storage` 两个 Tab。`Add Disk` 和 Tab 同一行，6 个以内不出现滚动条。只能加大；第一个不能删；删除在 Save 时确认。
 - 第二个硬盘起叫 `<名称>-2.qcow2`、`-3`…，设备名接在最后一个后面，系统里已有的硬盘顺序不变。最多 20 个。
 - Edit 送出的列表必须说明每一个现有硬盘是保留还是删除，对不上就拒绝，所以过期的页面不会误删。文件在最后一步才删。
-- 不在 Folders 里的、或别的虚拟机也在用的硬盘只显示，不能改也不删。
+- 在别的文件夹、或别的虚拟机也在用的硬盘只显示，不能改也不删。
 - **快照**（2026-12-26 用 libvirt 11.3.0 验证）：
   - 还原到加硬盘之前的快照，libvirt 会把后加的硬盘从定义里拿掉（文件还在）。面板会接回去，内容不变。
-  - 还原时若有一个硬盘文件不在，libvirt 报失败，**但前面的硬盘已经被回滚**。所以建立、还原、删除快照之前先检查所有硬盘都在。
+  - 还原时若有一个硬盘文件不在，libvirt 报失败，**但前面的硬盘已经被回滚**。所以建立、还原之前先检查所有硬盘都在。
   - 快照里有的硬盘不能删，要先删那个快照。
-- 真的 libvirt 测试：`internal/virt/real_test.go`，平时跳过。虚拟机要用默认的非 root 用户跑，否则测不出权限问题。在临时的 Debian 13 WSL 里用 root 执行 `YRM_LIBVIRT=1 ./virt.test -test.run Real -test.v`。没有 AppArmor，这部分只能在用户的服务器上确认。
+- **Network**：Edit 里也能换，网卡和 MAC 不变。有 libvirt 网桥时不显示手动填的 `Bridge`。多张网卡或特殊的显示 `Custom`，不能改。
+- New VM 不预选 ISO。
+- 真的 libvirt 测试：`internal/virt/real_test.go`，平时跳过。虚拟机要用默认的非 root 用户跑，否则测不出权限问题。在临时的 Debian 13 WSL 里用 root 执行 `YRM_LIBVIRT=1 ./virt.test -test.run Real -test.v`。
 
 ## 1.0 之后的修正
 - v1.0.1（2026-12-26）：画面的 WebSocket 单条消息上限 1 MB；`/api/health` 不返回数据库错误原文，只写进日志。用真的 libvirt 测过画面、按键、大段粘贴、缩略图。

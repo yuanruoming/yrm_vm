@@ -48,12 +48,12 @@ func TestSetSize(t *testing.T) {
 }
 
 func TestConfigCheck(t *testing.T) {
-	o := Options{ISOs: []ISO{{Name: "b.iso"}}, CPUs: 4, Memory: 8 * gb, Folders: []Folder{{Path: imagesDir, Free: 10 * gb, Available: true}}}
-	one, two, far := Disk{Path: imagesDir + "/a.qcow2", Folder: imagesDir, Size: 20 * gb}, Disk{Path: imagesDir + "/a-2.qcow2", Folder: imagesDir, Size: 5 * gb}, Disk{Path: "/x/b.img", Folder: "/x", Fixed: true}
+	o := Options{ISOs: []ISO{{Name: "b.iso"}}, CPUs: 4, Memory: 8 * gb, DiskFree: 10 * gb}
+	one, two, far := Disk{Path: imagesDir + "/a.qcow2", Size: 20 * gb}, Disk{Path: imagesDir + "/a-2.qcow2", Size: 5 * gb}, Disk{Path: "/x/b.img", Fixed: true}
 	network := func(n string) *string { return &n }
 	now := Config{CPUs: 1, Memory: gb, Disks: []Disk{one, two, far}, ISO: "gone.iso", Network: network("network:gone")}
 	sized := func(d Disk, size int64) Disk { return Disk{Path: d.Path, Size: size * gb} }
-	fresh := func(size int64) Disk { return Disk{Folder: imagesDir, Size: size * gb} }
+	fresh := func(size int64) Disk { return Disk{Size: size * gb} }
 	disks := func(remove []string, list ...Disk) Config {
 		return Config{CPUs: 1, Memory: gb, Disks: list, Delete: remove}
 	}

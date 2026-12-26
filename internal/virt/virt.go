@@ -62,9 +62,6 @@ type Host struct {
 	polled map[string]int32 // running machines that were asked to report their memory
 
 	poolMu   sync.Mutex
-	capsMu   sync.Mutex
-	capsOf   *libvirt.Libvirt // the connection that caps came from
-	caps     string
 	createMu sync.Mutex // also while deleting
 
 	picMu    sync.Mutex
@@ -227,21 +224,10 @@ func (h *Host) Do(id, action string) error {
 		return err
 	}
 	switch action {
-	case "start", "start-iso":
-		if action == "start" {
-			err = l.DomainCreate(d)
-		} else {
-			err = startFromISO(l, d)
-		}
-		if err == nil {
-			return nil
-		}
-		desc, e := l.DomainGetXMLDesc(d, libvirt.DomainXMLInactive)
-		if e != nil {
-			return err
-		}
-		files, _ := diskFiles(desc)
-		return h.explain(l, files, err)
+	case "start":
+		return l.DomainCreate(d)
+	case "start-iso":
+		return startFromISO(l, d)
 	case "resume":
 		return l.DomainResume(d)
 	case "shutdown":

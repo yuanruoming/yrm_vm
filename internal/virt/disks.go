@@ -17,13 +17,10 @@ import (
 type Disk struct {
 	Path    string `json:"path"`
 	Name    string `json:"name"`
-	Folder  string `json:"folder"`
 	Size    int64  `json:"size"`    // bytes the virtual machine sees
 	Used    int64  `json:"used"`    // bytes on the host
 	Missing bool   `json:"missing"` // the file is not there
-	Fixed   bool   `json:"fixed"`   // outside of the folders, or another virtual machine has it too
-
-	folderGone bool
+	Fixed   bool   `json:"fixed"`   // outside of the folder for disks, or another virtual machine has it too
 }
 
 const maxDisks = 20
@@ -55,8 +52,8 @@ func diskFiles(desc string) ([]string, error) {
 	return out, nil
 }
 
-// Disks lists the files that belong to a virtual machine alone: Delete removes them, except
-// those whose folder is not available.
+// Disks lists the files that Delete would remove: those in the folder for disks that no
+// other virtual machine uses.
 func (h *Host) Disks(id string) ([]Disk, error) {
 	l, d, err := h.find(id)
 	if err != nil {
@@ -67,12 +64,11 @@ func (h *Host) Disks(id string) ([]Disk, error) {
 
 func (h *Host) ownDisks(l *libvirt.Libvirt, d libvirt.Domain) ([]Disk, error) {
 	disks, err := h.disks(l, d)
-	return slices.DeleteFunc(disks, func(d Disk) bool { return d.Fixed || (d.Missing && !d.folderGone) }), err
+	return slices.DeleteFunc(disks, func(d Disk) bool { return d.Fixed || d.Missing }), err
 }
 
 func (h *Host) disks(l *libvirt.Libvirt, d libvirt.Domain) ([]Disk, error) {
-	folders, err := h.folders(l)
-	if err != nil {
+	if _, err := h.pool(l, imagesDir, "default"); err != nil {
 		return nil, err
 	}
 	doms, _, err := l.ConnectListAllDomains(1, 0)
@@ -100,13 +96,8 @@ func (h *Host) disks(l *libvirt.Libvirt, d libvirt.Domain) ([]Disk, error) {
 	}
 	out := []Disk{}
 	for _, f := range own {
-		disk := Disk{Path: f, Name: path.Base(f), Folder: path.Dir(f)}
-		i := indexFolder(folders, disk.Folder)
-		disk.Fixed = i < 0 || others[f]
-		disk.folderGone = i >= 0 && !folders[i].Available
-		if disk.folderGone {
-			disk.Missing = true
-		} else if vol, err := l.StorageVolLookupByPath(f); err != nil {
+		disk := Disk{Path: f, Name: path.Base(f), Fixed: others[f] || path.Dir(f) != imagesDir}
+		if vol, err := l.StorageVolLookupByPath(f); err != nil {
 			disk.Missing = !disk.Fixed // libvirt does not know files elsewhere
 		} else {
 			_, size, used, err := l.StorageVolGetInfo(vol)
@@ -120,36 +111,20 @@ func (h *Host) disks(l *libvirt.Libvirt, d libvirt.Domain) ([]Disk, error) {
 	return out, nil
 }
 
-// checkNew looks at the disks to be created or enlarged. grow holds what each folder already
-// has to give besides them.
-func checkNew(disks []Disk, grow map[string]int64, folders []Folder) error {
-	need := map[string]int64{}
-	for dir, n := range grow {
-		need[dir] = n
-	}
+// checkNew looks at the disks to be created. grow is what existing ones need besides them.
+func checkNew(disks []Disk, grow, free int64) error {
+	need := grow
 	for _, d := range disks {
 		if d.Size < gb {
 			return Invalid("disk: 1 GB at least")
 		}
-		if d.Size > 1<<50 {
-			return Invalid("this disk is too large")
+		if d.Size > free {
+			return Invalid("the host does not have that much free disk space")
 		}
-		need[d.Folder] += d.Size
+		need += d.Size
 	}
-	for dir, n := range need {
-		if n == 0 {
-			continue
-		}
-		i := indexFolder(folders, dir)
-		if i < 0 {
-			return Invalid(dir + " is no longer in the list of folders")
-		}
-		if !folders[i].Available {
-			return Invalid(dir + " is unavailable")
-		}
-		if n > folders[i].Free {
-			return Invalid(fmt.Sprintf("only %.1f GB free in %s", float64(folders[i].Free)/gb, dir))
-		}
+	if need > 0 && need > free {
+		return Invalid("the host does not have that much free disk space")
 	}
 	return nil
 }
@@ -164,32 +139,27 @@ func diskName(vm string, taken func(string) bool) string {
 }
 
 // createDisks makes empty disk files and returns their paths. When one fails, none is left.
-// The names in use are asked for in every folder, so that no two files are called the same.
-func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bool, folders []Folder, taken []string) (files []string, err error) {
+func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bool) (files []string, err error) {
 	defer func() {
 		if err != nil {
 			deleteFiles(l, files)
 			files = nil
 		}
 	}()
-	pools := map[string]libvirt.StoragePool{}
-	all, _, err := l.ConnectListAllStoragePools(1, 0)
+	if len(disks) == 0 {
+		return nil, nil
+	}
+	pool, err := h.pool(l, imagesDir, "default")
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range all {
-		dir := poolPath(l, p)
-		if i := indexFolder(folders, dir); i < 0 || !folders[i].Available {
-			continue
-		}
-		pools[dir] = p
-		vols, _, err := l.StoragePoolListAllVolumes(p, 1, 0)
-		if err != nil {
-			return nil, err
-		}
-		for _, v := range vols {
-			taken = append(taken, v.Name)
-		}
+	vols, _, err := l.StoragePoolListAllVolumes(pool, 1, 0)
+	if err != nil {
+		return nil, err
+	}
+	taken := []string{}
+	for _, v := range vols {
+		taken = append(taken, v.Name)
 	}
 	for i, d := range disks {
 		file := vm + ".qcow2"
@@ -199,10 +169,6 @@ func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bo
 			return files, Invalid("a disk called " + file + " is left from before. Choose another name")
 		}
 		taken = append(taken, file)
-		pool, ok := pools[d.Folder]
-		if !ok {
-			return files, Invalid(d.Folder + " is unavailable")
-		}
 		vol, err := l.StorageVolCreateXML(pool, fmt.Sprintf(
 			`<volume><name>%s</name><capacity>%d</capacity><allocation>0</allocation><target><format type='qcow2'/></target></volume>`,
 			escape(file), d.Size), 0)

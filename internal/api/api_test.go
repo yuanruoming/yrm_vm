@@ -76,19 +76,6 @@ func (f *fakeHost) Picture(string) ([]byte, error) { return []byte("jpeg"), nil 
 
 func (f *fakeHost) Options() (virt.Options, error) { return virt.Options{CPUs: 4}, nil }
 
-func (f *fakeHost) Folders() ([]virt.Folder, error) { return []virt.Folder{{Path: "/d"}}, nil }
-
-func (f *fakeHost) Browse(dir string) ([]string, error) { return []string{"in " + dir}, nil }
-
-func (f *fakeHost) AddFolder(dir string) error {
-	if dir == "/closed" {
-		return virt.Blocked{Folder: dir, Command: "sudo chmod o+x /closed"}
-	}
-	return known(dir, "/new")
-}
-
-func (f *fakeHost) RemoveFolder(dir string) error { return known(dir, "/old") }
-
 func (f *fakeHost) Create(s virt.Spec) (string, error) {
 	if s.Name == "" {
 		return "", virt.Invalid("no name")
@@ -335,35 +322,6 @@ func TestScreen(t *testing.T) {
 	_ = ws.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, data, err := ws.ReadMessage(); err != nil || string(data) != "RFB" {
 		t.Errorf("echo: %q %v", data, err)
-	}
-}
-
-func TestFolders(t *testing.T) {
-	_, dial := start(t)
-	c := dial()
-	if code := c.do("GET", "/api/folders", nil, nil); code != 401 {
-		t.Errorf("without signing in: %d", code)
-	}
-	c.signIn("/api/auth/setup")
-	var out struct{ Folders []virt.Folder }
-	if code := c.do("GET", "/api/folders", nil, &out); code != 200 || len(out.Folders) != 1 {
-		t.Errorf("list: %d %v", code, out)
-	}
-	var in struct{ Folders []string }
-	if code := c.do("GET", "/api/browse?path=/a%20b", nil, &in); code != 200 || in.Folders[0] != "in /a b" {
-		t.Errorf("browse: %d %v", code, in)
-	}
-	var closed struct{ Command string }
-	if code := c.do("POST", "/api/folders", map[string]string{"path": "/closed"}, &closed); code != 400 || closed.Command != "sudo chmod o+x /closed" {
-		t.Errorf("closed folder: %d %v", code, closed)
-	}
-	for _, x := range []struct {
-		method, path string
-		want         int
-	}{{"POST", "/new", 200}, {"POST", "/old", 400}, {"DELETE", "/old", 200}, {"DELETE", "/new", 400}} {
-		if code := c.do(x.method, "/api/folders", map[string]string{"path": x.path}, nil); code != x.want {
-			t.Errorf("%s %s: %d", x.method, x.path, code)
-		}
 	}
 }
 

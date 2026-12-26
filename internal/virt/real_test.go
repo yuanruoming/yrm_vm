@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -50,89 +49,22 @@ func TestReal(t *testing.T) {
 	must(err)
 	defer os.RemoveAll(base)
 	must(os.Chmod(base, 0o755))
-	iso, drive := path.Join(base, "iso"), path.Join(base, "drive")
+	iso := path.Join(base, "iso")
 	must(os.MkdirAll(iso, 0o755))
-	must(os.MkdirAll(drive, 0o755))
 	must(os.WriteFile(path.Join(iso, "x.iso"), make([]byte, 1<<20), 0o644))
-	mount := func() { run("mount", "-t", "tmpfs", "-o", "size=3g", "t", drive) }
-	unmount := func() { run("umount", drive) }
-	mount()
-	defer func() { _ = exec.Command("umount", drive).Run() }()
-	vms := path.Join(drive, "vm")
-	must(os.Mkdir(vms, 0o755))
-
 	h := New("/var/run/libvirt/libvirt-sock", iso, func() {})
 
-	// Folders
-	refused(h.AddFolder(path.Join(base, "none")), "No such file")
-	if exists(path.Join(base, "none")) {
-		t.Error("a folder was created")
-	}
-	refused(h.AddFolder(iso), "ISOs")
-	refused(h.AddFolder(imagesDir), "already")
-	refused(h.AddFolder("/etc"), "system")
-
-	// Closed to the user the virtual machines run as, with a setgid that must survive
-	must(os.Chown(drive, 1234, 1234))
-	must(os.Chown(vms, 1234, 1234))
-	run("chmod", "2770", drive, vms)
-	command := "sudo chmod o+x " + drive + " " + vms
-	refused(h.AddFolder(vms), command)
-	if list, err := h.Folders(); err != nil || len(list) != 1 {
-		t.Errorf("%+v %v", list, err)
-	}
-	run("sh", "-c", strings.TrimPrefix(command, "sudo "))
-	if got := run("stat", "-c", "%a", vms); got != "2771\n" {
-		t.Error("mode", got)
-	}
-	must(os.WriteFile(path.Join(vms, "a file"), nil, 0o600))
-	must(os.Mkdir(path.Join(vms, "it's <a> & b"), 0o755))
-	names, err := h.Browse(vms)
-	if err != nil || strings.Join(names, "|") != "it's <a> & b" {
-		t.Errorf("browse: %q %v", names, err)
-	}
-	if names, err = h.Browse(path.Join(vms, names[0])); err != nil || len(names) != 0 {
-		t.Errorf("browse: %q %v", names, err)
-	}
-	if names, err = h.Browse("/"); err != nil || !slices.Contains(names, "srv") || slices.Contains(names, "etc") {
-		t.Errorf("browse: %q %v", names, err)
-	}
-	for _, dir := range []string{"/proc", "/srv/../etc", "srv", "/srv/none"} {
-		if _, err := h.Browse(dir); err == nil {
-			t.Error("opened", dir)
-		}
-	}
-	must(h.AddFolder(vms + "/"))
-	defer func() { _ = h.RemoveFolder(vms) }()
-	refused(h.AddFolder(vms), "already")
-	must(h.AddFolder(drive))
-	must(h.RemoveFolder(drive))
-	list, err := h.Folders()
-	must(err)
-	if len(list) != 2 || list[0].Path != imagesDir || list[1].Path != vms || !list[1].Available || list[1].Total > 4*gb {
-		t.Fatalf("%+v", list)
-	}
-
 	// A new one with two disks
-	id, err := h.Create(Spec{Name: "real", ISO: "x.iso", CPUs: 1, Memory: minMemory, Disks: []Disk{{Folder: imagesDir, Size: gb}, {Folder: vms, Size: gb}}})
+	id, err := h.Create(Spec{Name: "real", ISO: "x.iso", CPUs: 1, Memory: minMemory, Disks: []Disk{{Size: gb}, {Size: gb}}})
 	must(err)
 	defer func() { _ = h.Do(id, "off"); d, _ := h.Disks(id); _ = h.Delete(id, paths(d)) }()
 	config := func() Config { t.Helper(); c, err := h.Config(id); must(err); return c }
 	refused(h.Edit(id, config()), "running")
-	refused(h.RemoveFolder(vms), "has a disk")
 	must(h.Do(id, "off"))
-	first, second := path.Join(imagesDir, "real.qcow2"), path.Join(vms, "real-2.qcow2")
+	first, second := path.Join(imagesDir, "real.qcow2"), path.Join(imagesDir, "real-2.qcow2")
 	if got := paths(config().Disks); strings.Join(got, " ") != first+" "+second || !exists(first) || !exists(second) {
 		t.Fatal(got)
 	}
-
-	// Closed again later: the start says what to do
-	run("chmod", "o-x", drive)
-	refused(h.Do(id, "start"), "sudo chmod o+x "+drive)
-	if _, err := h.Create(Spec{Name: "closed", ISO: "x.iso", CPUs: 1, Memory: minMemory, Disks: []Disk{{Folder: vms, Size: gb}}}); err == nil || !strings.Contains(err.Error(), "sudo chmod") || exists(path.Join(vms, "closed.qcow2")) {
-		t.Error("create:", err)
-	}
-	run("chmod", "o+x", drive)
 
 	// Another network and back, with the same card
 	mac := func() string {
@@ -160,9 +92,9 @@ func TestReal(t *testing.T) {
 	must(h.CreateSnapshot(id, "two disks"))
 	c := config()
 	c.Disks[0].Size = 2 * gb
-	c.Disks = append(c.Disks, Disk{Folder: vms, Size: gb})
+	c.Disks = append(c.Disks, Disk{Size: gb})
 	must(h.Edit(id, c))
-	third := path.Join(vms, "real-3.qcow2")
+	third := path.Join(imagesDir, "real-3.qcow2")
 	c = config()
 	if strings.Join(paths(c.Disks), " ") != first+" "+second+" "+third || c.Disks[0].Size != 2*gb {
 		t.Fatalf("%+v", c.Disks)
@@ -206,40 +138,23 @@ func TestReal(t *testing.T) {
 	}
 	refused(drop(first), "first disk")
 
-	// The drive is gone: nothing may change
+	// A file is gone: nothing may change
 	run("qemu-io", "-c", "write -P 9 0 64k", first)
-	keep := path.Join(base, "keep")
-	run("cp", "-a", vms, keep)
-	unmount()
-	check := func() {
-		t.Helper()
-		refused(h.RestoreSnapshot(id, "two disks"), "unavailable")
-		if !holds("9", first) {
-			t.Error("the first disk was changed")
-		}
-		refused(h.CreateSnapshot(id, "new"), "unavailable")
-		refused(h.DeleteSnapshot(id, "two disks"), "unavailable")
-		c := config()
-		if !c.Disks[1].Missing || c.Disks[0].Missing {
-			t.Errorf("%+v", c.Disks)
-		}
-		must(h.Edit(id, c)) // the rest can still be changed
-		c.Disks = append(c.Disks, Disk{Folder: vms, Size: gb})
-		refused(h.Edit(id, c), "unavailable")
-		if list, err := h.Folders(); err != nil || list[1].Available || !list[1].Used {
-			t.Errorf("%+v %v", list, err)
-		}
-		if exists(path.Join(vms, "real-3.qcow2")) {
-			t.Error("written to the system drive")
-		}
+	must(os.Rename(second, path.Join(base, "away")))
+	refused(h.RestoreSnapshot(id, "two disks"), "missing")
+	if !holds("9", first) {
+		t.Error("the first disk was changed")
 	}
-	check()
-	must(os.MkdirAll(vms, 0o755)) // the folder is there, but on the system drive
-	check()
-	mount()
-	run("chmod", "755", drive)
-	run("cp", "-a", keep, vms)
+	refused(h.CreateSnapshot(id, "new"), "missing")
+	if c := config(); !c.Disks[1].Missing || c.Disks[0].Missing {
+		t.Errorf("%+v", c.Disks)
+	}
+	must(h.Edit(id, config())) // the rest can still be changed
+	must(os.Rename(path.Join(base, "away"), second))
 	must(h.RestoreSnapshot(id, "two disks"))
+	if holds("9", first) {
+		t.Error("the first disk did not go back")
+	}
 
 	// Made by hand elsewhere: shown, never touched
 	far := path.Join(base, "far.qcow2")
@@ -267,13 +182,6 @@ func TestReal(t *testing.T) {
 	must(h.Delete(id, paths(disks)))
 	if exists(first) || exists(second) || !exists(far) {
 		t.Error("the wrong files were deleted")
-	}
-	must(h.RemoveFolder(vms))
-	if !exists(vms) {
-		t.Error("the folder itself was deleted")
-	}
-	if _, err := h.Create(Spec{Name: "real", ISO: "x.iso", CPUs: 1, Memory: minMemory, Disks: []Disk{{Folder: vms, Size: gb}}}); err == nil {
-		t.Error("a folder that was removed is still used")
 	}
 }
 

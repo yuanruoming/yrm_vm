@@ -62,11 +62,3 @@ func TestDiskName(t *testing.T) {
 		t.Error(got)
 	}
 }
-
-func TestCleanFolder(t *testing.T) {
-	for in, want := range map[string]string{" /data/vm/ ": "/data/vm", "/data/../data/vm": "/data/vm", "/": "", "/..": "", "vm": "", "": "", "/a\nb": ""} {
-		if got, err := cleanFolder(in); got != want || (err == nil) != (want != "") {
-			t.Errorf("%q = %q, %v", in, got, err)
-		}
-	}
-}

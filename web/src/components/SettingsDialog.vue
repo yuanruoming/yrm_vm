@@ -5,13 +5,11 @@ import { confirmDialog } from '../lib/confirm'
 import { toast } from '../lib/toast'
 import { host } from '../lib/vms'
 import BaseModal from './BaseModal.vue'
-import FoldersDialog from './FoldersDialog.vue'
 
 const props = defineProps({ open: Boolean, session: Object })
 const emit = defineEmits(['close', 'signed-out'])
 
 const changing = ref(false)
-const folders = ref(false)
 const empty = () => ({ current: '', next: '', confirm: '' })
 const form = reactive(empty())
 const error = ref('')
@@ -58,13 +56,11 @@ async function signOut(all) {
       <div><dt>Signed in as</dt><dd>{{ session?.username }}</dd></div>
     </dl>
     <div class="st-buttons">
-      <button class="btn" :disabled="!host.libvirt || !!host.error" @click="folders = true">Folders</button>
       <button class="btn" @click="changing = true">Change Password</button>
       <button class="btn" @click="signOut(false)">Sign Out</button>
       <button class="btn danger" @click="signOut(true)">Sign Out All Devices</button>
     </div>
   </BaseModal>
-  <FoldersDialog :open="folders" @close="folders = false" />
   <BaseModal :open="changing" title="Change Password" form :error="error" @close="changing = false" @submit="save">
     <input type="text" :value="session?.username" autocomplete="username" hidden />
     <label class="field"><span>Current password</span><input v-model="form.current" class="text-in" type="password" autocomplete="current-password" required /></label>

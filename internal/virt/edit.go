@@ -262,16 +262,13 @@ func (h *Host) Edit(id string, want Config) error {
 	for _, file := range want.Delete {
 		desc = removeDisk(desc, file)
 	}
-	added, taken := []Disk{}, []string{}
+	added := []Disk{}
 	for _, disk := range want.Disks {
 		if disk.Path == "" {
 			added = append(added, disk)
 		}
 	}
-	for _, disk := range now.Disks {
-		taken = append(taken, disk.Name)
-	}
-	files, err := h.createDisks(l, d.Name, added, false, o.Folders, taken)
+	files, err := h.createDisks(l, d.Name, added, false)
 	if err != nil {
 		return err
 	}
@@ -373,7 +370,7 @@ func (c Config) check(now Config, o Options) error {
 	case c.Disks == nil && len(c.Delete) == 0:
 		return nil
 	}
-	return checkDisks(c.Disks, c.Delete, now.Disks, o.Folders)
+	return checkDisks(c.Disks, c.Delete, now.Disks, o.DiskFree)
 }
 
 func indexDisk(disks []Disk, file string) int {
@@ -382,11 +379,11 @@ func indexDisk(disks []Disk, file string) int {
 
 // checkDisks compares the disks asked for with those there are. Each of those has to be
 // named, to keep or to delete: a list that is out of date never deletes anything.
-func checkDisks(want []Disk, remove []string, now []Disk, folders []Folder) error {
+func checkDisks(want []Disk, remove []string, now []Disk, free int64) error {
 	if len(want) > maxDisks {
 		return Invalid(fmt.Sprintf("%d disks at most", maxDisks))
 	}
-	added, grow, seen := []Disk{}, map[string]int64{}, map[string]bool{}
+	added, grow, seen := []Disk{}, int64(0), map[string]bool{}
 	for _, d := range want {
 		if d.Path == "" {
 			added = append(added, d)
@@ -404,7 +401,10 @@ func checkDisks(want []Disk, remove []string, now []Disk, folders []Folder) erro
 		case d.Size < old.Size:
 			return Invalid("a disk can only become larger")
 		default:
-			grow[old.Folder] += d.Size - old.Size
+			if d.Size-old.Size > free {
+				return Invalid("the host does not have that much free disk space")
+			}
+			grow += d.Size - old.Size
 		}
 	}
 	for _, file := range remove {
@@ -418,12 +418,10 @@ func checkDisks(want []Disk, remove []string, now []Disk, folders []Folder) erro
 			return Invalid("the first disk cannot be deleted")
 		case now[i].Fixed:
 			return Invalid(file + " cannot be deleted here")
-		case now[i].folderGone:
-			return Invalid(now[i].Folder + " is unavailable")
 		}
 	}
 	if len(seen) != len(now) {
 		return Invalid("its disks have changed. Try again")
 	}
-	return checkNew(added, grow, folders)
+	return checkNew(added, grow, free)
 }

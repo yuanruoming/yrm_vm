@@ -52,7 +52,7 @@ type Options struct {
 	CPUs       int       `json:"cpus"`
 	Memory     int64     `json:"memory"`
 	MemoryFree int64     `json:"memoryFree"`
-	Folders    []Folder  `json:"folders"`
+	DiskFree   int64     `json:"diskFree"`
 }
 
 // Spec describes a new virtual machine.
@@ -61,7 +61,7 @@ type Spec struct {
 	ISO     string `json:"iso"`
 	CPUs    int    `json:"cpus"`
 	Memory  int64  `json:"memory"`  // bytes
-	Disks   []Disk `json:"disks"`   // folder and size
+	Disks   []Disk `json:"disks"`   // their sizes
 	Network string `json:"network"` // an ID from the options, "bridge:br0" or ""
 }
 
@@ -236,7 +236,12 @@ func (h *Host) Options() (Options, error) {
 	}
 	o.CPUs, o.Memory = int(cpus), int64(memory)<<10
 	o.MemoryFree = freeMemory(l)
-	o.Folders, err = h.folders(l)
+	pool, err := h.pool(l, imagesDir, "default")
+	if err != nil {
+		return o, fmt.Errorf("cannot use %s: %w", imagesDir, err)
+	}
+	_, _, _, free, err := l.StoragePoolGetInfo(pool)
+	o.DiskFree = int64(free)
 	return o, err
 }
 
@@ -275,7 +280,7 @@ func (s Spec) check(o Options) error {
 	if err := checkNetwork(s.Network, o); err != nil {
 		return err
 	}
-	if err := checkNew(s.Disks, nil, o.Folders); err != nil {
+	if err := checkNew(s.Disks, 0, o.DiskFree); err != nil {
 		return err
 	}
 	return checkSize(s.CPUs, s.Memory, o)
@@ -333,11 +338,11 @@ func (h *Host) Create(s Spec) (id string, err error) {
 			return "", fmt.Errorf("network %s: %w", name, err)
 		}
 	}
-	caps, err := h.capabilities(l)
+	caps, err := l.ConnectGetCapabilities()
 	if err != nil {
 		return "", err
 	}
-	files, err := h.createDisks(l, s.Name, s.Disks, true, o.Folders, nil)
+	files, err := h.createDisks(l, s.Name, s.Disks, true)
 	if err != nil {
 		return "", err
 	}
@@ -354,9 +359,6 @@ func (h *Host) Create(s Spec) (id string, err error) {
 	if err = l.DomainCreate(dom); err != nil {
 		if e := l.DomainUndefineFlags(dom, 0); e != nil {
 			log.Printf("[vm] %s was left behind: %v", s.Name, e)
-		}
-		if blocked, ok := h.explain(l, files, err).(Blocked); ok {
-			return "", blocked
 		}
 		return "", fmt.Errorf("it did not start: %w", err)
 	}

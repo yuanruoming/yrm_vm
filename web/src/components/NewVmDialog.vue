@@ -31,7 +31,7 @@ async function load() {
     if (first) {
       form.cpus = Math.min(2, o.cpus)
       form.memory = o.memory >= 4 * GB ? 2 : 1
-      form.rows = [newRow(o.folders[0].path, Math.max(1, Math.min(20, Math.floor(o.folders[0].free / GB))))]
+      form.rows = [newRow(Math.max(1, Math.min(20, Math.floor(o.diskFree / GB))))]
       form.network = o.networks[0]?.id || ''
     }
   } catch (e) {
@@ -49,15 +49,6 @@ watch(() => props.open, (open) => {
   load()
 })
 
-async function reloadFolders(done) {
-  try {
-    options.value.folders = (await apiFetch('/api/folders')).folders
-    done()
-  } catch (e) {
-    error.value = e.message
-  }
-}
-
 const free = computed(() => {
   const o = options.value
   return o ? { memory: `${memory(o.memoryFree)} free`, cpus: `${o.cpus} on the host` } : {}
@@ -68,7 +59,7 @@ async function create() {
   error.value = ''
   const name = form.name.trim()
   const system = !name ? 'Enter a name' : !(form.cpus >= 1) || !(form.memory > 0) ? 'Enter the CPUs and the memory' : ''
-  const wrong = system || problem(form.rows, options.value?.folders || [])
+  const wrong = system || problem(form.rows, options.value?.diskFree)
   if (wrong) {
     tab.value = system ? 'system' : 'storage'
     error.value = wrong
@@ -92,7 +83,7 @@ async function create() {
 </script>
 <template>
   <BaseModal :open="open" title="New VM" :width="600" form :error="error" @close="busy || emit('close')" @submit="create">
-    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :folders="options?.folders" :ready="!!options" :height="318" @folders="reloadFolders">
+    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :free="options?.diskFree" :ready="!!options" :height="318">
       <label class="field"><span>Name</span><input v-model="form.name" class="text-in" maxlength="50" autocomplete="off" spellcheck="false" required /></label>
       <div class="field">
         <label for="nv-iso">ISO</label>
