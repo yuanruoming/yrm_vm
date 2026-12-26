@@ -180,6 +180,7 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.Close()
+	ws.SetReadLimit(1 << 20)
 	vnc, err := s.host.Screen(chi.URLParam(r, "id"))
 	if err != nil {
 		log.Printf("[screen] %v", err)
