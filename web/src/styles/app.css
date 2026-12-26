@@ -1,7 +1,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #app { height: 100%; overflow: hidden; }
 body {
-  background: radial-gradient(circle at 20% 20%, #1d2b4a, #0b101b 70%) fixed;
+  background: radial-gradient(circle at 50% 0%, #1d2b4a, #0b101b 70%) fixed;
   color: var(--c-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   user-select: none;

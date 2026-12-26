@@ -98,7 +98,7 @@ function runAction(t) {
   top: 18px;
   transform: translateX(-50%);
   z-index: 110;
-  width: min(340px, calc(100vw - 36px));
+  width: min(400px, calc(100vw - 36px));
   display: flex;
   flex-direction: column;
   gap: 8px;

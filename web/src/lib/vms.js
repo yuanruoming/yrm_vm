@@ -108,8 +108,8 @@ const ACTIONS = {
   start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running' },
   'start-iso': { doing: 'Starting', done: 'started from the ISO', failed: 'start', until: (vm) => vm.state === 'running' },
   resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running' },
-  shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), force: 'off' },
-  restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, force: 'reset' },
+  shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), force: 'off', ignored: 'is still on', repeat: true },
+  restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, force: 'reset', ignored: 'did not restart' },
   reset: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots },
   off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm) },
 }
@@ -118,6 +118,7 @@ const FORCED = {
   reset: { title: 'Force restart?', message: (name) => `"${name}" restarts at once, like the reset button. Unsaved work in it is lost.`, confirmText: 'Force Restart' },
 }
 const PATIENCE = 20 * 1000 // for a system to react; it may still do so later
+const REPEAT = 5 * 1000 // a system that is still starting ignores the request to shut down
 
 // orGone: a virtual machine that is not in the list counts as well.
 function reached(id, until, orGone = true) {
@@ -151,18 +152,23 @@ export async function run(vm, action) {
   host.busy[id] = action
   const progress = toast.progress(`${a.doing} ${name}…`, { name })
   const mine = () => host.busy[id] === action
+  const ask = () => apiFetch(`/api/vms/${id}/${action}`, { method: 'POST' })
+  let repeat = 0
   try {
-    await apiFetch(`/api/vms/${id}/${action}`, { method: 'POST' })
+    await ask()
+    // Not for a restart: it could restart twice.
+    if (a.repeat) repeat = setInterval(() => mine() && ask().catch(() => {}), REPEAT)
     const ok = !a.until || await reached(id, (now) => a.until(now, before))
     if (!mine()) toast.dismiss(progress) // a forced action took over and reports the result
     else if (ok) toast.success(`${name} ${a.done}`, { name, replace: progress })
     else {
       const force = a.force && { label: FORCED[a.force].confirmText, fn: () => run(findVm(id) || vm, a.force) }
-      toast.info(`${name} has not reacted yet`, { name, replace: progress, action: force, duration: 10000 })
+      toast.info(`${name} ${a.ignored}`, { name, replace: progress, action: force, duration: 10000 })
     }
   } catch (e) {
     toast.error(`Could not ${a.failed} ${name}: ${e.message}`, { name, replace: progress })
   } finally {
+    clearInterval(repeat)
     if (mine()) delete host.busy[id]
   }
 }
