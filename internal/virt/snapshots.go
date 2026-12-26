@@ -89,7 +89,7 @@ func (h *Host) CreateSnapshot(id, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := mustBeOff(l, d); err != nil {
+	if err := h.mustBeOff(l, d); err != nil {
 		return err
 	}
 	list, err := snapshots(l, d)
@@ -233,7 +233,7 @@ func (h *Host) withSnapshot(id, name, done string, do func(*libvirt.Libvirt, lib
 		return err
 	}
 	// Last, because going back would turn off a running one without a question.
-	if err := mustBeOff(l, d); err != nil {
+	if err := h.mustBeOff(l, d); err != nil {
 		return err
 	}
 	if err := do(l, d, s); err != nil {

@@ -64,6 +64,12 @@ type Host struct {
 	poolMu   sync.Mutex
 	createMu sync.Mutex // also while deleting
 
+	startMu sync.RWMutex // held for writing while an export begins: nothing starts meanwhile
+	jobMu   sync.Mutex
+	job     *Job
+	work    *work    // nil unless a job is running
+	drives  []string // for tests; nil: whatever is mounted
+
 	picMu    sync.Mutex
 	pictures map[string]picture
 }
@@ -73,15 +79,23 @@ func New(socket, isoDir string, changed func()) *Host {
 	return &Host{socket: socket, isoDir: isoDir, changed: changed, last: map[string]sample{}, boots: map[string]int{}, polled: map[string]int32{}, pictures: map[string]picture{}}
 }
 
+func (h *Host) dial() (*libvirt.Libvirt, error) {
+	l := libvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(h.socket), dialers.WithLocalTimeout(5*time.Second)))
+	if err := l.Connect(); err != nil {
+		return nil, fmt.Errorf("cannot reach libvirt: %w", err)
+	}
+	return l, nil
+}
+
 func (h *Host) connect() (*libvirt.Libvirt, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.conn != nil && h.conn.IsConnected() {
 		return h.conn, nil
 	}
-	l := libvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(h.socket), dialers.WithLocalTimeout(5*time.Second)))
-	if err := l.Connect(); err != nil {
-		return nil, fmt.Errorf("cannot reach libvirt: %w", err)
+	l, err := h.dial()
+	if err != nil {
+		return nil, err
 	}
 	h.conn = l
 	log.Printf("[libvirt] connected")
@@ -223,11 +237,18 @@ func (h *Host) Do(id, action string) error {
 	if err != nil {
 		return err
 	}
+	if action == "start" || action == "start-iso" {
+		h.startMu.RLock()
+		defer h.startMu.RUnlock()
+		if err := h.exporting(id); err != nil {
+			return err
+		}
+	}
 	switch action {
 	case "start":
 		return l.DomainCreate(d)
 	case "start-iso":
-		return startFromISO(l, d)
+		return h.startFromISO(l, d)
 	case "resume":
 		return l.DomainResume(d)
 	case "shutdown":

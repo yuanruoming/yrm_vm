@@ -3,14 +3,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isOn, memory, rate, STATES, usage } from '../lib/format'
 import { openContextMenu } from '../lib/menu'
 import { onScreen } from '../lib/phone'
-import { host, mainAction, moreActions, remove, run } from '../lib/vms'
+import { host, isExported, mainAction, moreActions, remove, run } from '../lib/vms'
 import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps({ vm: Object, live: Boolean })
-const emit = defineEmits(['open', 'edit', 'snapshots'])
+const emit = defineEmits(['open', 'edit', 'snapshots', 'export'])
 const main = computed(() => mainAction(props.vm))
-const busy = computed(() => !!host.busy[props.vm.id])
+const busy = computed(() => !!host.busy[props.vm.id] || isExported(props.vm))
 const on = computed(() => isOn(props.vm))
 
 // A small picture of the screen, only while the list is looked at.
@@ -49,6 +49,7 @@ const connectItem = computed(() => ({ label: 'Connect', icon: 'window', disabled
 const more = computed(() => [
   { label: 'Edit', icon: 'edit', disabled: on.value || busy.value, action: () => emit('edit') },
   { label: 'Snapshots', icon: 'archive', disabled: on.value || busy.value, action: () => emit('snapshots') },
+  { label: 'Export', icon: 'upload', disabled: on.value || busy.value || !!host.job?.running, action: () => emit('export') },
   { label: 'Start from ISO', icon: 'play', disabled: on.value || busy.value, action: () => run(props.vm, 'start-iso') },
   { sep: true },
   ...moreActions(props.vm),

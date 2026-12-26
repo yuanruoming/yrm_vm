@@ -4,6 +4,7 @@ import { confirmDialog } from './confirm'
 import { isOn, memory } from './format'
 import { onScreen } from './phone'
 import { toast } from './toast'
+import { reporter, result } from './transfer'
 
 export const host = reactive({
   vms: [],
@@ -12,7 +13,14 @@ export const host = reactive({
   loaded: false,
   offline: false, // the panel cannot be reached
   updated: false, // the server runs a newer build than this page
+  job: null, // the last export or import
   busy: {}, // id → action under way
+})
+
+let report = () => {}
+const newReporter = () => reporter((job) => {
+  const { kind, text } = result(job)
+  toast[kind](text, { name: job.name, duration: kind === 'error' ? 10000 : undefined })
 })
 
 let events = null
@@ -34,7 +42,8 @@ function connect() {
   })
   events.addEventListener('state', (e) => {
     const s = JSON.parse(e.data)
-    Object.assign(host, { error: s.error, libvirt: s.libvirt, loaded: true })
+    Object.assign(host, { error: s.error, libvirt: s.libvirt, job: s.job, loaded: true })
+    report(s.job)
     if (!s.error) host.vms = s.vms // while libvirt restarts the last list stays
   })
   events.onerror = () => {
@@ -61,7 +70,8 @@ function disconnect() {
 
 let onSignedOut = () => {}
 export function start(serverBuild, signedOut) {
-  Object.assign(host, { vms: [], error: '', loaded: false, offline: false, updated: false, busy: {} })
+  Object.assign(host, { vms: [], error: '', loaded: false, offline: false, updated: false, job: null, busy: {} })
+  report = newReporter()
   build = serverBuild
   onSignedOut = signedOut
   running = true
@@ -138,6 +148,16 @@ export async function run(vm, action) {
     toast.error(`Could not ${a.failed} ${name}: ${e.message}`, { name, replace: progress })
   } finally {
     if (mine()) delete host.busy[id]
+  }
+}
+
+export const isExported = (vm) => !!host.job?.running && host.job.vm === vm.id
+
+export async function cancelJob() {
+  try {
+    await apiFetch('/api/job/cancel', { method: 'POST', body: JSON.stringify({ id: host.job.id }) })
+  } catch (e) {
+    toast.error(e.message)
   }
 }
 

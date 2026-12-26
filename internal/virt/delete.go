@@ -26,7 +26,7 @@ func (h *Host) Delete(id string, confirmed []string) error {
 		}
 	}
 	// Without this check a running one would lose its definition and go on.
-	if err := mustBeOff(l, d); err != nil {
+	if err := h.mustBeOff(l, d); err != nil {
 		return err
 	}
 	if err := l.DomainUndefineFlags(d, libvirt.DomainUndefineManagedSave|libvirt.DomainUndefineSnapshotsMetadata|libvirt.DomainUndefineNvram); err != nil {

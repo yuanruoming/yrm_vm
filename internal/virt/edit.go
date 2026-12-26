@@ -1,6 +1,7 @@
 package virt
 
 import (
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -148,8 +149,8 @@ func isoFirst(desc string) string {
 }
 
 // startFromISO starts a virtual machine from its ISO this one time: its definition stays.
-func startFromISO(l *libvirt.Libvirt, d libvirt.Domain) error {
-	if err := mustBeOff(l, d); err != nil {
+func (h *Host) startFromISO(l *libvirt.Libvirt, d libvirt.Domain) error {
+	if err := h.mustBeOff(l, d); err != nil {
 		return err
 	}
 	desc, err := l.DomainGetXMLDesc(d, libvirt.DomainXMLInactive|libvirt.DomainXMLSecure)
@@ -163,7 +164,8 @@ func startFromISO(l *libvirt.Libvirt, d libvirt.Domain) error {
 	return err
 }
 
-func mustBeOff(l *libvirt.Libvirt, d libvirt.Domain) error {
+// mustBeOff also refuses one that is being exported.
+func (h *Host) mustBeOff(l *libvirt.Libvirt, d libvirt.Domain) error {
 	active, err := l.DomainIsActive(d)
 	if err != nil {
 		return err
@@ -171,7 +173,7 @@ func mustBeOff(l *libvirt.Libvirt, d libvirt.Domain) error {
 	if active == 1 {
 		return Invalid("it is running. Turn it off first")
 	}
-	return nil
+	return h.exporting(hex.EncodeToString(d.UUID[:]))
 }
 
 // Config returns the current values.
@@ -190,11 +192,8 @@ func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, err
 	if err != nil {
 		return c, "", err
 	}
-	var x struct {
-		Memory int64 `xml:"memory"` // libvirt always answers in KiB
-		CPUs   int   `xml:"vcpu"`
-	}
-	if err := xml.Unmarshal([]byte(desc), &x); err != nil {
+	x, err := readSize(desc)
+	if err != nil {
 		return c, "", err
 	}
 	c.CPUs, c.Memory = x.CPUs, x.Memory<<10
@@ -223,7 +222,7 @@ func (h *Host) Edit(id string, want Config) error {
 	if err != nil {
 		return err
 	}
-	if err := mustBeOff(l, d); err != nil {
+	if err := h.mustBeOff(l, d); err != nil {
 		return err
 	}
 	o, err := h.Options()
@@ -424,4 +423,14 @@ func checkDisks(want []Disk, remove []string, now []Disk, free int64) error {
 		return Invalid("its disks have changed. Try again")
 	}
 	return checkNew(added, grow, free)
+}
+
+// size is what a virtual machine has; the memory is in KiB.
+type size struct {
+	Memory int64 `xml:"memory"`
+	CPUs   int   `xml:"vcpu"`
+}
+
+func readSize(desc string) (x size, err error) {
+	return x, xml.Unmarshal([]byte(desc), &x)
 }

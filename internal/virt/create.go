@@ -236,12 +236,7 @@ func (h *Host) Options() (Options, error) {
 	}
 	o.CPUs, o.Memory = int(cpus), int64(memory)<<10
 	o.MemoryFree = freeMemory(l)
-	pool, err := h.pool(l, imagesDir, "default")
-	if err != nil {
-		return o, fmt.Errorf("cannot use %s: %w", imagesDir, err)
-	}
-	_, _, _, free, err := l.StoragePoolGetInfo(pool)
-	o.DiskFree = int64(free)
+	o.DiskFree, err = h.imagesFree(l)
 	return o, err
 }
 
@@ -266,10 +261,12 @@ func freeMemory(l *libvirt.Libvirt) int64 {
 
 var vmName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`)
 
+const errName = Invalid("the name may only have letters, digits, dots, dashes and underscores (50 at most)")
+
 func (s Spec) check(o Options) error {
 	switch {
 	case !vmName.MatchString(s.Name):
-		return Invalid("the name may only have letters, digits, dots, dashes and underscores (50 at most)")
+		return errName
 	case !slices.ContainsFunc(o.ISOs, func(i ISO) bool { return i.Name == s.ISO }):
 		return Invalid("this ISO no longer exists")
 	case len(s.Disks) == 0:
@@ -328,9 +325,7 @@ func (h *Host) Create(s Spec) (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := l.DomainLookupByName(s.Name); err == nil {
-		return "", Invalid("there already is a virtual machine with this name")
-	} else if !libvirt.IsNotFound(err) {
+	if err := nameFree(l, s.Name); err != nil {
 		return "", err
 	}
 	if name, ok := strings.CutPrefix(s.Network, "network:"); ok {

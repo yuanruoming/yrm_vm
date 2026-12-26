@@ -27,3 +27,5 @@ services:
       # libvirt itself, and the screens of the virtual machines.
       - /var/run/libvirt:/var/run/libvirt
       - /var/lib/libvirt/qemu:/var/lib/libvirt/qemu
+      # Drives to export virtual machines to, one line each. Both paths have to be the same.
+      # - /data:/data:rslave

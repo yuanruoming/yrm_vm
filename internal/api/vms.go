@@ -25,10 +25,11 @@ type state struct {
 	Error   string    `json:"error"` // libvirt cannot be reached
 	Libvirt string    `json:"libvirt"`
 	VMs     []virt.VM `json:"vms"`
+	Job     *virt.Job `json:"job"` // the last export or import
 }
 
 func (s *Server) state() state {
-	out := state{VMs: []virt.VM{}}
+	out := state{VMs: []virt.VM{}, Job: s.host.Job()}
 	list, err := s.host.List()
 	if err == nil {
 		out.VMs = list

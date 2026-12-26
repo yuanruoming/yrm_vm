@@ -56,7 +56,7 @@
 1.0 之后不主动加功能，只修 bug 和安全问题；实体服务器用一段时间，真的缺什么再谈。
 - **Storage**：只做多个虚拟硬盘，全部在 `/var/lib/libvirt/images`。
   - 用户 2026-12-26 决定**不支持第二块实体硬盘**（Folders）：大部分虚拟机只用主硬盘，而别的位置会带来权限（`libvirt-qemu` 走不进 `/data`）、AppArmor、没挂上等问题。做好过又拿掉，代码在提交 `97edb94`。
-  - **Export / Import 有需要才做**：虚拟机主要拿来测试，坏了重装。DEMO 在 `../demo/vm-storage-demo.html`；还没解决怎么打包成一个文件（面板容器看不到硬盘文件）。
+  - **Export / Import**：用户 2026-12-26 要做，导出时自己选位置，不固定。做法见下面。
 
 **加选项的标准**：用户平时真的会用到，而且面板没办法替他决定。
 - 固定不显示：virtio 硬盘和网卡、qcow2、CPU 和实体机一样、q35、vga。少见的需求用 `virsh edit`，Edit 会保留。
@@ -130,6 +130,17 @@ noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 - **Network**：Edit 里也能换，网卡和 MAC 不变。有 libvirt 网桥时不显示手动填的 `Bridge`。多张网卡或特殊的显示 `Custom`，不能改。
 - New VM 不预选 ISO。
 - 真的 libvirt 测试：`internal/virt/real_test.go`，平时跳过。虚拟机要用默认的非 root 用户跑，否则测不出权限问题。在临时的 Debian 13 WSL 里用 root 执行 `YRM_LIBVIRT=1 ./virt.test -test.run Real -test.v`。
+
+## Export / Import 的做法
+- 一台虚拟机一个文件 `<名称>_日期.tar`：`vm.json`（配置和快照的定义）、`disk-N.qcow2`、最后是 `sha256.json`。没有最后这个就是不完整。写的时候叫 `.tar.part`，完成才改名，不覆盖旧的。
+- **面板不碰硬盘文件**，内容经 libvirt 的 `StorageVolDownload / Upload` 传。所以没有 `libvirt-qemu` 的权限问题。
+- **必须分段传（32 MB），每段先整块放进内存**。已验证：传输中途空等数据时连接断开，libvirt 11.3.0 会整个锁死（`virsh` 也没反应，要重启 `libvirtd`）。取消只在两段之间停，绝不直接断线。传输用另一条连接，否则面板会停住。
+- **位置**：容器里挂载的硬盘（读 `/proc/self/mountinfo`，排除系统和面板自己的），compose 加 `- /data:/data:rslave`，两边路径要一样。用 `os.Root` 打开，链接出不去。只新建文件夹和自己的文件，拥有者跟所在文件夹。上次的位置记在浏览器里。
+- 一次一个，关掉网页也会继续；面板停止时取消并清理。导出中的虚拟机不能启动、改、删（`mustBeOff`、`Do`）。用 `virsh` 在外面启动或改过硬盘，导出算失败。
+- **快照一起导出，导入后能还原**（已用真的 libvirt 测过）。不包含 ISO 和「开机自动启动」。
+- UUID 和 MAC 保留，已被别台使用才换新的（快照里的一起换）。
+- 不能导出：UEFI、TPM、直通设备、共享文件夹、不是 qcow2 或在别处的硬盘。导入时用同一个检查，也拒绝依赖别的文件的硬盘，避免文件里的定义读到宿主机其他文件。
+- 测试：`internal/virt/real_transfer_test.go`，和 `real_test.go` 一样在临时的 Debian 里跑。
 
 ## 1.0 之后的修正
 - v1.0.1（2026-12-26）：画面的 WebSocket 单条消息上限 1 MB；`/api/health` 不返回数据库错误原文，只写进日志。用真的 libvirt 测过画面、按键、大段粘贴、缩略图。

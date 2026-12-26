@@ -136,7 +136,13 @@ sudo docker logs yrm_vm --tail 50
 
 **加大硬盘**：关机后在 Edit 里改，然后在虚拟机的系统里扩大分区。先做一个快照比较安全。
 
-**备份**：快照和虚拟硬盘在同一个文件里（`/var/lib/libvirt/images`），**不是备份**。面板自己只存账号，在 `/docker/yrm_vm/data`。
+**备份**：快照和虚拟硬盘在同一个文件里（`/var/lib/libvirt/images`），**不是备份**。要备份就用 ••• › Export 存到另一个硬盘（要先关机，快照也会一起存），需要时用 Import 拿回来。面板自己只存账号，在 `/docker/yrm_vm/data`。
+
+Export 只能存到挂载给面板的硬盘。以 `/data` 为例，在 compose 的 `volumes` 加一行再更新，两边路径必须一样：
+
+```yaml
+      - /data:/data:rslave
+```
 
 **移除面板**：在 YRM Docker 里 Down 或 Delete `yrm_vm`。虚拟机不受影响；不要的虚拟机先在面板里删除。Delete 会连 `iso` 文件夹一起删。
 

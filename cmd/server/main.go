@@ -70,8 +70,9 @@ func main() {
 	if isoDir != "" {
 		isoDir = path.Clean(isoDir)
 	}
+	var host *virt.Host
 	app := api.New(store, auth.NewManager(store), dist, func(changed func()) api.Host {
-		host := virt.New(socket, isoDir, changed)
+		host = virt.New(socket, isoDir, changed)
 		go host.Prepare()
 		return host
 	})
@@ -91,4 +92,5 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+	host.Close() // Docker waits 10 seconds in all
 }

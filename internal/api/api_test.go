@@ -111,6 +111,27 @@ func (f *fakeHost) RestoreSnapshot(_, name string) error { return known(name, "c
 
 func (f *fakeHost) DeleteSnapshot(_, name string) error { return known(name, "clean") }
 
+func (f *fakeHost) Job() *virt.Job { return &virt.Job{ID: 7, Kind: "export"} }
+
+func (f *fakeHost) Cancel(id int) error {
+	if id != 7 {
+		return virt.Invalid("wrong job")
+	}
+	return nil
+}
+
+func (f *fakeHost) OpenPlace(dir string) (virt.Place, error) { return virt.Place{Path: dir}, nil }
+
+func (f *fakeHost) MakeFolder(dir, name string) (string, error) { return dir + "/" + name, nil }
+
+func (f *fakeHost) ExportSize(string) (int64, error) { return 5, nil }
+
+func (f *fakeHost) Export(_, dir string) error { return known(dir, "/data") }
+
+func (f *fakeHost) Inspect(file string) (virt.Package, error) { return virt.Package{Name: file}, nil }
+
+func (f *fakeHost) Import(file, name string) error { return known(file+name, "/data/a.tarb") }
+
 func known(name, want string) error {
 	if name != want {
 		return virt.Invalid("wrong name")
@@ -250,6 +271,18 @@ func TestCreateAndDelete(t *testing.T) {
 		{c, "POST", "/api/vms/a/snapshots/restore", map[string]string{"name": "clean"}, 200},
 		{c, "POST", "/api/vms/a/snapshots/restore", map[string]string{"name": "gone"}, 400},
 		{c, "DELETE", "/api/vms/a/snapshots", map[string]string{"name": "clean"}, 200},
+		{stranger, "GET", "/api/places?path=/data", nil, 401},
+		{stranger, "POST", "/api/vms/a/export", map[string]string{"path": "/data"}, 401},
+		{stranger, "POST", "/api/import", map[string]string{}, 401},
+		{c, "GET", "/api/places?path=/data", nil, 200},
+		{c, "POST", "/api/places", map[string]string{"path": "/data", "name": "x"}, 200},
+		{c, "GET", "/api/vms/a/export", nil, 200},
+		{c, "POST", "/api/vms/a/export", map[string]string{"path": "/data"}, 200},
+		{c, "POST", "/api/vms/a/export", map[string]string{"path": "/etc"}, 400},
+		{c, "GET", "/api/import?path=/data/a.tar", nil, 200},
+		{c, "POST", "/api/import", map[string]string{"path": "/data/a.tar", "name": "b"}, 200},
+		{c, "POST", "/api/job/cancel", map[string]int{"id": 7}, 200},
+		{c, "POST", "/api/job/cancel", map[string]int{"id": 6}, 400},
 		{c, "DELETE", "/api/vms/a", map[string]any{}, 400},
 		{c, "DELETE", "/api/vms/a", map[string]any{"disks": []string{"/d/a.qcow2"}}, 200},
 	} {

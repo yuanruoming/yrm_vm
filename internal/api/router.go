@@ -38,6 +38,14 @@ type Host interface {
 	CreateSnapshot(id, name string) error
 	RestoreSnapshot(id, name string) error
 	DeleteSnapshot(id, name string) error
+	Job() *virt.Job
+	Cancel(id int) error
+	OpenPlace(dir string) (virt.Place, error)
+	MakeFolder(dir, name string) (string, error)
+	ExportSize(id string) (int64, error)
+	Export(id, dir string) error
+	Inspect(file string) (virt.Package, error)
+	Import(file, name string) error
 }
 
 // Server holds the dependencies of the handlers.
@@ -77,6 +85,11 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 
 			p.Get("/events", s.handleEvents)
 			p.Get("/options", s.handleOptions)
+			p.Get("/places", s.handlePlace)
+			p.Post("/places", s.handleMakeFolder)
+			p.Get("/import", s.handleInspect)
+			p.Post("/import", s.handleImport)
+			p.Post("/job/cancel", s.handleCancel)
 			p.Post("/vms", s.handleCreate)
 			p.Get("/vms/{id}/config", s.handleConfig)
 			p.Put("/vms/{id}/config", s.handleEdit)
@@ -86,6 +99,8 @@ func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(cha
 			p.Post("/vms/{id}/snapshots", s.snapshotHandler("create", s.host.CreateSnapshot))
 			p.Delete("/vms/{id}/snapshots", s.snapshotHandler("delete", s.host.DeleteSnapshot))
 			p.Post("/vms/{id}/snapshots/restore", s.snapshotHandler("restore", s.host.RestoreSnapshot))
+			p.Get("/vms/{id}/export", s.handleExportSize)
+			p.Post("/vms/{id}/export", s.handleExport)
 			p.Post("/vms/{id}/{action}", s.handleAction)
 			p.Get("/vms/{id}/screen", s.handleScreen)
 			p.Get("/vms/{id}/picture", s.handlePicture)

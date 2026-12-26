@@ -139,7 +139,12 @@ func diskName(vm string, taken func(string) bool) string {
 }
 
 // createDisks makes empty disk files and returns their paths. When one fails, none is left.
-func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bool) (files []string, err error) {
+func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bool) ([]string, error) {
+	return h.createFiles(l, vm, disks, first, "qcow2")
+}
+
+// createFiles also makes raw ones: with exactly the given size, to be filled by an import.
+func (h *Host) createFiles(l *libvirt.Libvirt, vm string, disks []Disk, first bool, format string) (files []string, err error) {
 	defer func() {
 		if err != nil {
 			deleteFiles(l, files)
@@ -170,8 +175,8 @@ func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bo
 		}
 		taken = append(taken, file)
 		vol, err := l.StorageVolCreateXML(pool, fmt.Sprintf(
-			`<volume><name>%s</name><capacity>%d</capacity><allocation>0</allocation><target><format type='qcow2'/></target></volume>`,
-			escape(file), d.Size), 0)
+			`<volume><name>%s</name><capacity>%d</capacity><allocation>0</allocation><target><format type='%s'/></target></volume>`,
+			escape(file), d.Size, format), 0)
 		if err != nil {
 			return files, fmt.Errorf("the disk could not be created: %w", err)
 		}
