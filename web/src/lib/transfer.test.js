@@ -1,18 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { above, nameOf, progress, reporter, result } from './transfer.js'
-
-test('paths', () => {
-  assert.equal(nameOf('/data/a b/x.tar'), 'x.tar')
-  assert.equal(above('/data/a b'), '/data')
-  assert.equal(above('/data'), '')
-})
+import { progress, reporter, result } from './transfer.js'
 
 test('progress and result', () => {
-  assert.equal(progress({ done: 512 * 2 ** 20, total: 2 ** 30 }), '50% (512 MB of 1 GB)')
-  assert.equal(progress({ done: 0, total: 0 }), '0% (0 MB of 0 MB)')
-  const job = { kind: 'export', name: 'a', file: '/data/a.tar', error: '', canceled: false }
-  assert.deepEqual(result(job), { kind: 'success', text: 'a exported' })
+  assert.equal(progress({ kind: 'export', name: 'a', done: 1, total: 3 }), 'Exporting a… 33%')
+  assert.equal(progress({ kind: 'import', name: 'a', done: 0, total: 0 }), 'Importing a… 0%')
+  const job = { kind: 'export', name: 'a', error: '', canceled: false }
+  assert.deepEqual(result(job), { kind: 'success', text: 'a exported to data/exports' })
   assert.equal(result({ ...job, error: 'full' }).text, 'Could not export a: full')
   assert.equal(result({ ...job, canceled: true }).kind, 'info')
 })

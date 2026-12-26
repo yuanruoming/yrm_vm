@@ -8,7 +8,7 @@ A small web panel for virtual machines on one Debian host: KVM / libvirt underne
 - Start, shut down, restart, force off, start once from the ISO, start with the host
 - The screen in the page: full screen, Ctrl+Shift+V types the clipboard, Ctrl+Alt+Del
 - Snapshots of a virtual machine that is off: create, restore, delete
-- Export a virtual machine with its snapshots into one file on another drive, and import it again
+- Export a virtual machine with its snapshots into one file, and import it again
 - CPU, memory, disk and network usage of each virtual machine
 - NAT, a libvirt network or an existing bridge
 
@@ -19,7 +19,7 @@ Step by step for Debian 13: `DEPLOY.md` (Chinese).
 - Needs libvirt and QEMU on the host. The panel itself runs in Docker: see `docker-compose.yml`, port 10445.
 - The screen needs a VNC display that listens on a socket: `<graphics type='vnc'><listen type='socket'/></graphics>`.
 - ISO files go into the folder named by `ISO_DIR`: its full path on the host. libvirt reads it, so it is not mounted into the container.
-- Exports go to drives that are mounted into the container, such as `/data:/data:rslave`. Both paths have to be the same.
+- Exports are kept in `data/exports`. Move them to another drive: they are no backup where they are.
 - `FRAME_ANCESTORS` lists addresses that may show the panel in a window. Without it none may.
 - Open the page and create the account right after the first start.
 

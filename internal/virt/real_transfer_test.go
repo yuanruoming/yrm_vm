@@ -56,12 +56,9 @@ func TestRealTransfer(t *testing.T) {
 		must(os.Mkdir(dir, 0o755))
 	}
 	must(os.WriteFile(path.Join(iso, "x.iso"), make([]byte, 1<<20), 0o644))
-	must(os.Chown(drive, 1234, 1235))
-	run("chmod", "2770", drive)
 	run("mount", "-t", "tmpfs", "-o", "size=60m", "t", small)
 	defer func() { _ = exec.Command("umount", small).Run() }()
-	h := New("/var/run/libvirt/libvirt-sock", iso, func() {})
-	h.drives = []string{drive, small}
+	h := New("/var/run/libvirt/libvirt-sock", iso, drive, func() {})
 	defer h.Close()
 	wait := func() Job {
 		t.Helper()
@@ -107,7 +104,7 @@ func TestRealTransfer(t *testing.T) {
 	// Two disks, two snapshots, each with other content
 	id, err := h.Create(Spec{Name: "box", ISO: "x.iso", CPUs: 1, Memory: minMemory, Network: "network:default", Disks: []Disk{{Size: gb}, {Size: 2 * gb}}})
 	must(err)
-	if err := h.Export(id, drive); err == nil {
+	if err := h.Export(id); err == nil {
 		t.Fatal("exported while running")
 	}
 	must(h.Do(id, "off"))
@@ -119,14 +116,12 @@ func TestRealTransfer(t *testing.T) {
 	run("qemu-io", "-c", "write -P 3 0 64k", first)
 
 	// Out and in again, under the same name
-	size, err := h.ExportSize(id)
-	must(err)
-	must(h.Export(id, drive))
+	must(h.Export(id))
 	refused(h.Do(id, "start"), "being exported")
 	refused(h.Edit(id, Config{}), "being exported")
 	refused(h.DeleteSnapshot(id, "one"), "being exported")
 	refused(h.Delete(id, []string{first, second}), "being exported")
-	refused(h.Export(id, drive), "being exported")
+	refused(h.Export(id), "being exported")
 	at := time.Now()
 	_, err = h.Options()
 	must(err)
@@ -134,16 +129,17 @@ func TestRealTransfer(t *testing.T) {
 		t.Error("the panel waits for the export")
 	}
 	file := done().File
-	if want := path.Join(drive, "box_"+time.Now().Format("2006-01-02")+".tar"); file != want {
+	if want := "box_" + time.Now().Format("2006-01-02") + ".tar"; file != want {
 		t.Fatal(file, want)
 	}
-	if got := run("stat", "-c", "%u:%g %a", file); got != "1234:1235 660\n" {
-		t.Error("owner", got)
+	onDisk := path.Join(drive, file)
+	run("tar", "-tf", onDisk)
+	if list, err := h.Exports(); err != nil || len(list) != 1 || list[0].Name != file {
+		t.Errorf("%+v %v", list, err)
 	}
-	run("tar", "-tf", file)
 	p, err := h.Inspect(file)
 	must(err)
-	if p.Name != "box" || p.Snapshots != 2 || len(p.Disks) != 2 || p.Disks[1] != 2*gb || p.Memory != minMemory || p.Need != size {
+	if p.Name != "box" || p.Snapshots != 2 || len(p.Disks) != 2 || p.Disks[1] != 2*gb || p.Memory != minMemory || p.Need < 300<<20 {
 		t.Errorf("%+v", p)
 	}
 	refused(h.Import(file, "box"), "already is")
@@ -219,7 +215,7 @@ func TestRealTransfer(t *testing.T) {
 
 	// Canceled, at both ends
 	was := images()
-	must(h.Export(id, drive))
+	must(h.Export(id))
 	time.Sleep(60 * time.Millisecond)
 	must(h.Cancel(h.Job().ID))
 	if j := wait(); !j.Canceled {
@@ -234,7 +230,9 @@ func TestRealTransfer(t *testing.T) {
 	refused(h.Cancel(h.Job().ID), "no longer")
 
 	// Too small, and full while writing
-	refused(h.Export(id, small), "free space")
+	h.exports = small
+	refused(h.Export(id), "are free")
+	h.exports = drive
 	out, err := os.Create(path.Join(small, "full"))
 	must(err)
 	m, vols, err := h.manifest(l, d)
@@ -246,13 +244,13 @@ func TestRealTransfer(t *testing.T) {
 	_ = out.Close()
 
 	// Started by someone else, or changed, meanwhile
-	must(h.Export(id, drive))
+	must(h.Export(id))
 	must(l.DomainCreate(d))
 	if j := wait(); !strings.Contains(j.Error, "started meanwhile") {
 		t.Errorf("%+v", j)
 	}
 	must(h.Do(id, "off"))
-	must(h.Export(id, drive))
+	must(h.Export(id))
 	run("qemu-io", "-c", "write -P 8 1M 64k", second)
 	if j := wait(); !strings.Contains(j.Error, "changed meanwhile") {
 		t.Errorf("%+v", j)
@@ -269,8 +267,8 @@ func TestRealTransfer(t *testing.T) {
 		"other":   "echo hello > $2",
 	} {
 		bad := path.Join(drive, "bad.tar")
-		run("sh", "-c", do, "sh", file, bad)
-		err := h.Import(bad, "copy")
+		run("sh", "-c", do, "sh", onDisk, bad)
+		err := h.Import("bad.tar", "copy")
 		if err == nil {
 			if j := wait(); j.Error == "" {
 				t.Error("imported", name)
@@ -296,7 +294,7 @@ func TestRealTransfer(t *testing.T) {
 	run("timeout", "3", "virsh", "list")
 
 	// The second export of a day gets another name
-	must(h.Export(id, drive))
+	must(h.Export(id))
 	if got := done().File; !strings.HasSuffix(got, "-2.tar") {
 		t.Error(got)
 	}

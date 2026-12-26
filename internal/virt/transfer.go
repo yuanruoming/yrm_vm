@@ -1,7 +1,6 @@
 package virt
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -33,7 +32,7 @@ var errCanceled = errors.New("canceled")
 // a disk answers nothing else meanwhile.
 type work struct {
 	h        *Host
-	l        *libvirt.Libvirt
+	s        *stream
 	done     atomic.Int64
 	finished chan struct{}
 
@@ -63,11 +62,11 @@ func (h *Host) begin(j Job, run func(*work) error) error {
 	if err := h.free(); err != nil {
 		return err
 	}
-	l, err := h.dial()
+	s, err := openStream(h.dialer())
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot reach libvirt: %w", err)
 	}
-	w := &work{h: h, l: l, finished: make(chan struct{})}
+	w := &work{h: h, s: s, finished: make(chan struct{})}
 	if h.job != nil {
 		j.ID = h.job.ID
 	}
@@ -78,7 +77,7 @@ func (h *Host) begin(j Job, run func(*work) error) error {
 	go h.follow(w)
 	go func() {
 		err := run(w)
-		_ = l.Disconnect()
+		s.close()
 		h.jobMu.Lock()
 		h.job.Done, h.job.Running = min(w.done.Load(), h.job.Total), false
 		if errors.Is(err, errCanceled) {
@@ -192,29 +191,25 @@ func (w *work) seal() error {
 const piece = 32 << 20
 
 func (w *work) download(vol libvirt.StorageVol, to io.Writer, size int64) error {
-	buf := bytes.NewBuffer(make([]byte, 0, piece))
+	buf := make([]byte, min(size, piece))
 	for at := int64(0); at < size; {
 		if err := w.err(); err != nil {
 			return err
 		}
-		n := min(size-at, piece)
-		buf.Reset()
-		if err := w.l.StorageVolDownload(vol, buf, uint64(at), uint64(n), 0); err != nil {
+		part := buf[:min(size-at, piece)]
+		if err := w.s.download(vol, at, part); err != nil {
 			return err
 		}
-		if int64(buf.Len()) != n {
-			return fmt.Errorf("%s: got %d of %d bytes", vol.Name, buf.Len(), n)
-		}
 		if at == 0 {
-			if err := checkQcow2(buf.Bytes()); err != nil {
+			if err := checkQcow2(part); err != nil {
 				return err
 			}
 		}
-		if _, err := to.Write(buf.Bytes()); err != nil {
+		if _, err := to.Write(part); err != nil {
 			return plain(err)
 		}
-		at += n
-		w.done.Add(n)
+		at += int64(len(part))
+		w.done.Add(int64(len(part)))
 	}
 	return nil
 }
@@ -236,7 +231,7 @@ func (w *work) upload(vol libvirt.StorageVol, from io.Reader, size int64) error 
 				return err
 			}
 		}
-		if err := w.l.StorageVolUpload(vol, bytes.NewReader(part), uint64(at), uint64(len(part)), 0); err != nil {
+		if err := w.s.upload(vol, at, part); err != nil {
 			return err
 		}
 		at += int64(len(part))

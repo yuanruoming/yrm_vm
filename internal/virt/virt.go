@@ -51,6 +51,7 @@ type VM struct {
 type Host struct {
 	socket  string
 	isoDir  string
+	exports string
 	changed func()
 
 	mu   sync.Mutex
@@ -67,24 +68,20 @@ type Host struct {
 	startMu sync.RWMutex // held for writing while an export begins: nothing starts meanwhile
 	jobMu   sync.Mutex
 	job     *Job
-	work    *work    // nil unless a job is running
-	drives  []string // for tests; nil: whatever is mounted
+	work    *work // nil unless a job is running
 
 	picMu    sync.Mutex
 	pictures map[string]picture
 }
 
-// New returns a host. isoDir is the folder on the host with the ISOs. changed is called whenever a virtual machine starts, stops, and so on.
-func New(socket, isoDir string, changed func()) *Host {
-	return &Host{socket: socket, isoDir: isoDir, changed: changed, last: map[string]sample{}, boots: map[string]int{}, polled: map[string]int32{}, pictures: map[string]picture{}}
+// New returns a host. isoDir is the folder on the host with the ISOs, exports the
+// one for exports as this panel sees it. changed is called whenever a virtual machine starts, stops, and so on.
+func New(socket, isoDir, exports string, changed func()) *Host {
+	return &Host{socket: socket, isoDir: isoDir, exports: exports, changed: changed, last: map[string]sample{}, boots: map[string]int{}, polled: map[string]int32{}, pictures: map[string]picture{}}
 }
 
-func (h *Host) dial() (*libvirt.Libvirt, error) {
-	l := libvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(h.socket), dialers.WithLocalTimeout(5*time.Second)))
-	if err := l.Connect(); err != nil {
-		return nil, fmt.Errorf("cannot reach libvirt: %w", err)
-	}
-	return l, nil
+func (h *Host) dialer() *dialers.Local {
+	return dialers.NewLocal(dialers.WithSocket(h.socket), dialers.WithLocalTimeout(5*time.Second))
 }
 
 func (h *Host) connect() (*libvirt.Libvirt, error) {
@@ -93,9 +90,9 @@ func (h *Host) connect() (*libvirt.Libvirt, error) {
 	if h.conn != nil && h.conn.IsConnected() {
 		return h.conn, nil
 	}
-	l, err := h.dial()
-	if err != nil {
-		return nil, err
+	l := libvirt.NewWithDialer(h.dialer())
+	if err := l.Connect(); err != nil {
+		return nil, fmt.Errorf("cannot reach libvirt: %w", err)
 	}
 	h.conn = l
 	log.Printf("[libvirt] connected")

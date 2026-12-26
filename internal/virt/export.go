@@ -120,18 +120,8 @@ func (h *Host) manifest(l *libvirt.Libvirt, d libvirt.Domain) (Manifest, []volum
 	return m, vols, nil
 }
 
-// ExportSize is about how large an export becomes. It also finds out whether one is possible.
-func (h *Host) ExportSize(id string) (int64, error) {
-	l, d, err := h.find(id)
-	if err != nil {
-		return 0, err
-	}
-	m, _, err := h.manifest(l, d)
-	return m.length(), err
-}
-
-// Export starts to write a virtual machine that is off into a new file in dir.
-func (h *Host) Export(id, dir string) error {
+// Export starts to write a virtual machine that is off into a new file.
+func (h *Host) Export(id string) error {
 	h.createMu.Lock()
 	defer h.createMu.Unlock()
 	l, d, err := h.find(id)
@@ -148,7 +138,7 @@ func (h *Host) Export(id, dir string) error {
 	if err != nil {
 		return err
 	}
-	root, rel, err := h.openDrive(dir)
+	root, err := h.openExports()
 	if err != nil {
 		return err
 	}
@@ -158,36 +148,31 @@ func (h *Host) Export(id, dir string) error {
 			_ = root.Close()
 		}
 	}()
-	folder, err := root.Open(rel)
+	folder, err := root.Open(".")
 	if err != nil {
 		return plain(err)
 	}
-	info, err := folder.Stat()
 	free := freeSpace(folder)
 	_ = folder.Close()
-	if err != nil || !info.IsDir() {
-		return Invalid("this is not a folder")
+	if m.length()+spare > free {
+		return Invalid(fmt.Sprintf("it needs %.1f GB and only %.1f GB are free (1 GB is kept for the system)", float64(m.length())/gb, float64(free)/gb))
 	}
-	if m.length()+maxManifest > free {
-		return Invalid("this drive does not have that much free space")
-	}
-	name, out, err := newExport(root, rel, d.Name+"_"+time.Now().Format("2006-01-02"))
+	name, out, err := newExport(root, d.Name+"_"+time.Now().Format("2006-01-02"))
 	if err != nil {
 		return plain(err)
 	}
-	part := path.Join(rel, name+partExt)
-	err = h.begin(Job{Kind: "export", VM: id, Name: d.Name, File: path.Join(dir, name), Total: m.length()}, func(w *work) error {
+	part := name + partExt
+	err = h.begin(Job{Kind: "export", VM: id, Name: d.Name, File: name, Total: m.length()}, func(w *work) error {
 		defer root.Close()
 		err := w.export(out, m, vols, d)
 		if e := out.Close(); err == nil {
 			err = e
 		}
 		if err == nil {
-			inherit(root, rel, part, false)
-			if _, e := root.Lstat(path.Join(rel, name)); !errors.Is(e, fs.ErrNotExist) {
+			if _, e := root.Lstat(name); !errors.Is(e, fs.ErrNotExist) {
 				err = Invalid(name + " was created by someone else meanwhile")
 			} else {
-				err = root.Rename(part, path.Join(rel, name))
+				err = root.Rename(part, name)
 			}
 		}
 		if err != nil {
@@ -204,21 +189,24 @@ func (h *Host) Export(id, dir string) error {
 	return nil
 }
 
-const partExt = ".part" // until it is complete
+const (
+	partExt = ".part" // until it is complete
+	spare   = 1 * gb  // the folder is usually on the drive of the system
+)
 
 // newExport opens a file under a name that is not taken.
-func newExport(root *os.Root, dir, base string) (string, *os.File, error) {
+func newExport(root *os.Root, base string) (string, *os.File, error) {
 	for n := 1; ; n++ {
 		name := base + exportExt
 		if n > 1 {
 			name = fmt.Sprintf("%s-%d%s", base, n, exportExt)
 		}
-		if _, err := root.Lstat(path.Join(dir, name)); err == nil {
+		if _, err := root.Lstat(name); err == nil {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return "", nil, err
 		}
-		f, err := root.OpenFile(path.Join(dir, name+partExt), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err := root.OpenFile(name+partExt, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}

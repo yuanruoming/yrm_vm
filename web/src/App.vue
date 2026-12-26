@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import EditVmDialog from './components/EditVmDialog.vue'
-import ExportDialog from './components/ExportDialog.vue'
 import Icon from './components/Icon.vue'
 import ImportDialog from './components/ImportDialog.vue'
 import LoginScreen from './components/LoginScreen.vue'
@@ -14,8 +13,7 @@ import SnapshotsDialog from './components/SnapshotsDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 import VmCard from './components/VmCard.vue'
 import { apiFetch, setCsrfToken, setUnauthorizedHandler } from './lib/api'
-import { progress } from './lib/transfer'
-import { cancelJob, host, start, stop } from './lib/vms'
+import { host, start, stop } from './lib/vms'
 
 const session = ref(null) // null until the first answer
 const failed = ref(false)
@@ -24,7 +22,6 @@ const settings = ref(false)
 const creating = ref(false)
 const editing = ref(null)
 const keeping = ref(null) // whose snapshots are shown
-const exporting = ref(null)
 const importing = ref(false)
 
 async function load() {
@@ -45,7 +42,6 @@ function signedOut() {
   creating.value = false
   editing.value = null
   keeping.value = null
-  exporting.value = null
   importing.value = false
   load()
 }
@@ -72,9 +68,8 @@ const reload = () => location.reload()
       <p v-if="host.offline" class="note warn">No connection to the panel, trying again…</p>
       <p v-else-if="host.error" class="note bad">{{ host.error }}</p>
       <p v-else-if="host.updated" class="note"><span>A new version is ready</span><button class="btn small primary" @click="reload">Reload</button></p>
-      <p v-if="host.job?.running" class="note job" :style="{ '--done': `${host.job.total ? (host.job.done / host.job.total) * 100 : 0}%` }"><span>{{ host.job.kind === 'export' ? 'Exporting' : 'Importing' }} {{ host.job.name }}</span><em>{{ progress(host.job) }}</em><button class="btn small" @click="cancelJob">Cancel</button></p>
       <div class="list" :class="{ stale: host.offline || host.error }">
-        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" :live="!viewed" @open="viewed = vm.id" @edit="editing = vm" @snapshots="keeping = vm" @export="exporting = vm" />
+        <VmCard v-for="vm in host.vms" :key="vm.id" :vm="vm" :live="!viewed" @open="viewed = vm.id" @edit="editing = vm" @snapshots="keeping = vm" />
         <p v-if="host.loaded && !host.error && !host.vms.length" class="empty">No virtual machines yet</p>
       </div>
     </main>
@@ -82,7 +77,6 @@ const reload = () => location.reload()
     <NewVmDialog :open="creating" @close="creating = false" @created="created" />
     <EditVmDialog :vm="editing" @close="editing = null" />
     <SnapshotsDialog :vm="keeping" @close="keeping = null" />
-    <ExportDialog :vm="exporting" @close="exporting = null" />
     <ImportDialog :open="importing" @close="importing = false" />
     <SettingsDialog :open="settings" :session="session" @close="settings = false" @signed-out="signedOut" />
   </template>
@@ -102,9 +96,6 @@ const reload = () => location.reload()
 .note { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-bottom: 10px; padding: 6px 8px 6px 15px; border-radius: var(--r-md); background: var(--c-accent-soft); font-size: var(--fs-md); }
 .note.warn { background: rgba(245, 158, 11, .14); color: var(--c-warn-text); }
 .note.bad { background: var(--c-danger-soft); color: var(--c-danger-text); }
-.note.job { gap: 12px; background: linear-gradient(90deg, var(--c-accent-soft) var(--done), rgba(255, 255, 255, .05) var(--done)); }
-.note.job span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note.job em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--c-text-2); }
 .center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
 .screen-enter-active, .screen-leave-active { transition: opacity .15s ease, transform .15s ease; }
 .screen-enter-from, .screen-leave-to { opacity: 0; transform: scale(.97); }

@@ -52,7 +52,7 @@ func TestReal(t *testing.T) {
 	iso := path.Join(base, "iso")
 	must(os.MkdirAll(iso, 0o755))
 	must(os.WriteFile(path.Join(iso, "x.iso"), make([]byte, 1<<20), 0o644))
-	h := New("/var/run/libvirt/libvirt-sock", iso, func() {})
+	h := New("/var/run/libvirt/libvirt-sock", iso, "", func() {})
 
 	// A new one with two disks
 	id, err := h.Create(Spec{Name: "real", ISO: "x.iso", CPUs: 1, Memory: minMemory, Disks: []Disk{{Size: gb}, {Size: gb}}})

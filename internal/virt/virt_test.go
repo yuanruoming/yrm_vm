@@ -28,7 +28,7 @@ func TestFindScreen(t *testing.T) {
 }
 
 func TestMeasure(t *testing.T) {
-	h := New("", "", func() {})
+	h := New("", "", "", func() {})
 	t0 := time.Now()
 	sec := uint64(time.Second)
 	for i, c := range []struct {
@@ -73,7 +73,7 @@ func TestReadStats(t *testing.T) {
 }
 
 func TestBadID(t *testing.T) {
-	h := New("/nowhere", "", func() {})
+	h := New("/nowhere", "", "", func() {})
 	for _, id := range []string{"", "zz", "abcd", "../../etc"} {
 		if err := h.Do(id, "start"); err != ErrNotFound {
 			t.Errorf("%q: %v", id, err)

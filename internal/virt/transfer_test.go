@@ -2,7 +2,6 @@ package virt
 
 import (
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,52 +92,25 @@ func TestCheckQcow2(t *testing.T) {
 	}
 }
 
-func TestPlaces(t *testing.T) {
-	base := filepath.ToSlash(t.TempDir())
-	if !path.IsAbs(base) {
-		t.Skip("needs paths as on Linux")
+func TestExports(t *testing.T) {
+	base := t.TempDir()
+	h := &Host{exports: filepath.Join(base, "exports")}
+	if list, err := h.Exports(); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
 	}
-	a, b := path.Join(base, "a"), path.Join(base, "b")
-	for _, dir := range []string{a + "/one/two", a + "/.hidden", b} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	for _, f := range []string{"exports/x.tar", "exports/y.txt", "exports/z.tar.part", "exports/.h.tar", "secret.tar"} {
+		if err := os.WriteFile(filepath.Join(base, f), []byte("no export"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{a + "/x.tar", a + "/y.txt", b + "/secret.tar"} {
-		if err := os.WriteFile(f, []byte("no export"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	_ = os.Mkdir(filepath.Join(base, "exports", "dir.tar"), 0o755)
+	_ = os.Symlink(filepath.Join(base, "secret.tar"), filepath.Join(base, "exports", "link.tar"))
+	if list, err := h.Exports(); err != nil || len(list) != 1 || list[0].Name != "x.tar" || list[0].Size != 9 {
+		t.Errorf("%+v %v", list, err)
 	}
-	_ = os.Symlink(b, a+"/link")
-	_ = os.Symlink(b+"/secret.tar", a+"/link.tar")
-	h := &Host{drives: []string{a}}
-	p, err := h.OpenPlace("")
-	if err != nil || p.Path != a || !p.Top || len(p.Folders) != 1 || len(p.Files) != 1 || p.Free == 0 {
-		t.Errorf("%+v %v", p, err)
-	}
-	if made, err := h.MakeFolder(a+"/one", "new"); err != nil || made != a+"/one/new" {
-		t.Error(made, err)
-	}
-	for _, name := range []string{"", ".x", "../x", "a/b", "new"} {
-		if _, err := h.MakeFolder(a+"/one", name); err == nil {
-			t.Error("made", name)
-		}
-	}
-	for _, dir := range []string{b, a + "/../b", a + "/link", base, "/etc", a + "/none", "x"} {
-		if _, err := h.OpenPlace(dir); err == nil {
-			t.Error("opened", dir)
-		}
-	}
-	for _, f := range []string{a + "/x.tar", a + "/link.tar", a, b + "/secret.tar"} {
+	for _, f := range []string{"x.tar", "dir.tar", "link.tar", "../secret.tar", filepath.Join(base, "secret.tar"), "", "none.tar"} {
 		if _, _, _, err := h.openExport(f); err == nil {
 			t.Error("opened", f)
 		}
-	}
-	h.drives = []string{a, b}
-	if p, err := h.OpenPlace(""); err != nil || p.Path != "" || len(p.Folders) != 2 {
-		t.Errorf("%+v %v", p, err)
-	}
-	if got := drivesOf([]string{"/", "/etc", "/tmp", "/var/lib", "/var", "/none", "/home"}); strings.Join(got, " ") != "/home /var" {
-		t.Error(got)
 	}
 }

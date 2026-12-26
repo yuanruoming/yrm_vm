@@ -35,18 +35,18 @@ const notAnExport = Invalid("this is not an export of a virtual machine")
 // openExport reads the first part of an export. The disks come next.
 func (h *Host) openExport(file string) (*os.File, *tar.Reader, Manifest, error) {
 	fail := func(err error) (*os.File, *tar.Reader, Manifest, error) { return nil, nil, Manifest{}, err }
-	root, rel, err := h.openDrive(file)
+	root, err := h.openExports()
 	if err != nil {
 		return fail(err)
 	}
 	defer root.Close()
 	// Anything but a plain file could block when it is opened.
-	if info, err := root.Stat(rel); err != nil {
+	if info, err := root.Lstat(file); err != nil {
 		return fail(plain(err))
 	} else if !info.Mode().IsRegular() {
 		return fail(notAnExport)
 	}
-	f, err := root.Open(rel)
+	f, err := root.Open(file)
 	if err != nil {
 		return fail(plain(err))
 	}
@@ -214,12 +214,16 @@ func (h *Host) dropFiles(files []string) {
 
 func (w *work) importInto(t *tar.Reader, m Manifest, name string, files []string) error {
 	sums, paths := map[string]string{}, map[string]string{}
+	l, err := w.h.connect()
+	if err != nil {
+		return err
+	}
 	for i, disk := range m.Disks {
 		head, err := t.Next()
 		if err != nil || head.Name != disk.File || head.Size != disk.Len || head.Typeflag != tar.TypeReg {
 			return Invalid("the file is damaged")
 		}
-		vol, err := w.l.StorageVolLookupByPath(files[i])
+		vol, err := l.StorageVolLookupByPath(files[i])
 		if err != nil {
 			return err
 		}
@@ -246,8 +250,7 @@ func (w *work) importInto(t *tar.Reader, m Manifest, name string, files []string
 	if err := w.seal(); err != nil {
 		return err
 	}
-	l, err := h.connect()
-	if err != nil {
+	if l, err = h.connect(); err != nil { // it may have been restarted
 		return err
 	}
 	// Now libvirt sees what the files really are.

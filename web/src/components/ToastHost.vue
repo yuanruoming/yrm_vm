@@ -53,7 +53,7 @@ function holdPlace(el) {
 }
 
 function runAction(t) {
-  dismiss(t.id)
+  if (t.kind !== 'progress') dismiss(t.id) // a running task tells itself how it ended
   t.action?.fn?.()
 }
 </script>

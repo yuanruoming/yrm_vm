@@ -2,38 +2,42 @@
 import { computed, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
 import { memory } from '../lib/format'
-import { nameOf } from '../lib/transfer'
 import { host } from '../lib/vms'
 import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
-import PlacePicker from './PlacePicker.vue'
 
 const props = defineProps({ open: Boolean })
 const emit = defineEmits(['close'])
-const place = ref(null)
-const picker = ref(null)
+const files = ref(null)
+const search = ref('')
 const file = ref('')
 const found = ref(null) // what is in the file
 const name = ref('')
 const error = ref('')
 const busy = ref(false)
 
-watch(() => props.open, (open) => {
+watch(() => props.open, async (open) => {
   if (!open) return
-  place.value = found.value = null
-  error.value = ''
+  files.value = found.value = null
+  search.value = error.value = ''
+  try {
+    files.value = (await apiFetch('/api/exports')).files
+  } catch (e) {
+    error.value = e.message
+  }
 })
+const shown = computed(() => (files.value || []).filter((f) => f.name.toLowerCase().includes(search.value.trim().toLowerCase())))
+
 async function pick(f) {
   busy.value = true
   error.value = ''
   try {
-    const p = await apiFetch(`/api/import?path=${encodeURIComponent(f.path)}`)
-    picker.value.remember()
-    file.value = f.path
+    const p = await apiFetch(`/api/import?file=${encodeURIComponent(f.name)}`)
+    file.value = f.name
     name.value = p.name
     found.value = p
   } catch (e) {
-    error.value = `${nameOf(f.path)}: ${e.message}`
+    error.value = `${f.name}: ${e.message}`
   } finally {
     busy.value = false
   }
@@ -53,7 +57,7 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    await apiFetch('/api/import', { method: 'POST', body: JSON.stringify({ path: file.value, name: name.value.trim() }) })
+    await apiFetch('/api/import', { method: 'POST', body: JSON.stringify({ file: file.value, name: name.value.trim() }) })
     emit('close')
   } catch (e) {
     error.value = e.message
@@ -65,9 +69,15 @@ async function submit() {
 <template>
   <BaseModal :open="open" title="Import" :width="520" form :error="error || problem" @close="busy || emit('close')" @submit="submit">
     <div class="im-body">
-      <PlacePicker v-if="!found" ref="picker" v-model="place" files :disabled="busy" @pick="pick" @error="error = $event" />
+      <template v-if="!found">
+        <input v-model="search" class="text-in" placeholder="Search…" aria-label="Search" autocomplete="off" spellcheck="false" @keydown.enter.prevent />
+        <div class="im-list">
+          <button v-for="f in shown" :key="f.name" type="button" class="im-row" :disabled="busy" @click="pick(f)"><Icon name="archive" :size="15" /><span>{{ f.name }}</span><em>{{ memory(f.size) }}</em></button>
+          <p v-if="files && !shown.length">{{ files.length ? 'Nothing found' : 'The folder data/exports is empty' }}</p>
+        </div>
+      </template>
       <template v-else>
-        <div class="im-file"><button type="button" class="icon-btn" aria-label="Back" :disabled="busy" @click="back"><Icon name="back" :size="16" /></button><span>{{ nameOf(file) }}</span></div>
+        <div class="im-file"><button type="button" class="icon-btn" aria-label="Back" :disabled="busy" @click="back"><Icon name="back" :size="16" /></button><span>{{ file }}</span></div>
         <label class="field"><span>Name</span><input v-model="name" class="text-in" maxlength="50" autocomplete="off" spellcheck="false" @input="error = ''" /></label>
         <dl>
           <dt>CPUs</dt><dd>{{ found.cpus }}</dd>
@@ -86,6 +96,12 @@ async function submit() {
 </template>
 <style scoped>
 .im-body { height: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+.im-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; border: 1px solid var(--c-border); border-radius: var(--r-md); }
+.im-list p { padding-top: 90px; text-align: center; font-size: 13px; color: var(--c-text-3); }
+.im-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--c-text); font-size: 13px; text-align: left; cursor: pointer; }
+.im-row:hover { background: var(--c-hover); }
+.im-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-row em { font-style: normal; font-size: 12px; color: var(--c-text-3); white-space: nowrap; }
 .im-file { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; }
 .im-file span { min-width: 0; overflow-wrap: anywhere; }
 dl { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }

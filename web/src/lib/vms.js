@@ -4,7 +4,7 @@ import { confirmDialog } from './confirm'
 import { isOn, memory } from './format'
 import { onScreen } from './phone'
 import { toast } from './toast'
-import { reporter, result } from './transfer'
+import { progress, reporter, result } from './transfer'
 
 export const host = reactive({
   vms: [],
@@ -17,11 +17,26 @@ export const host = reactive({
   busy: {}, // id → action under way
 })
 
+// The last export or import, as one toast from the start to the result.
+let jobToast = 0
 let report = () => {}
 const newReporter = () => reporter((job) => {
   const { kind, text } = result(job)
-  toast[kind](text, { name: job.name, duration: kind === 'error' ? 10000 : undefined })
+  toast[kind](text, { name: job.name, replace: jobToast, duration: kind === 'error' ? 10000 : undefined })
+  jobToast = 0
 })
+function showJob(job) {
+  if (job?.running) {
+    if (jobToast) toast.update(jobToast, progress(job))
+    else jobToast = toast.progress(progress(job), { name: job.name, action: { label: 'Cancel', fn: cancelJob } })
+  }
+  report(job)
+  if (jobToast && !job?.running) endJob() // the panel was restarted and knows nothing of it
+}
+function endJob() {
+  if (jobToast) toast.dismiss(jobToast)
+  jobToast = 0
+}
 
 let events = null
 let running = false
@@ -43,7 +58,7 @@ function connect() {
   events.addEventListener('state', (e) => {
     const s = JSON.parse(e.data)
     Object.assign(host, { error: s.error, libvirt: s.libvirt, job: s.job, loaded: true })
-    report(s.job)
+    showJob(s.job)
     if (!s.error) host.vms = s.vms // while libvirt restarts the last list stays
   })
   events.onerror = () => {
@@ -81,6 +96,7 @@ export function start(serverBuild, signedOut) {
 export function stop() {
   running = false
   disconnect()
+  endJob()
 }
 
 // A phone in the pocket needs no live data.
@@ -153,7 +169,15 @@ export async function run(vm, action) {
 
 export const isExported = (vm) => !!host.job?.running && host.job.vm === vm.id
 
-export async function cancelJob() {
+export async function exportVm(vm) {
+  try {
+    await apiFetch(`/api/vms/${vm.id}/export`, { method: 'POST' })
+  } catch (e) {
+    toast.error(`Could not export ${vm.name}: ${e.message}`, { name: vm.name, duration: 10000 })
+  }
+}
+
+async function cancelJob() {
   try {
     await apiFetch('/api/job/cancel', { method: 'POST', body: JSON.stringify({ id: host.job.id }) })
   } catch (e) {

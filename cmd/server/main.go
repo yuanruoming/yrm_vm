@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -72,7 +73,7 @@ func main() {
 	}
 	var host *virt.Host
 	app := api.New(store, auth.NewManager(store), dist, func(changed func()) api.Host {
-		host = virt.New(socket, isoDir, changed)
+		host = virt.New(socket, isoDir, filepath.Join(dataDir, "exports"), changed)
 		go host.Prepare()
 		return host
 	})
