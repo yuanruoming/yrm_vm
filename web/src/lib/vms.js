@@ -1,7 +1,7 @@
 import { reactive, watch } from 'vue'
 import { apiFetch } from './api'
 import { confirmDialog } from './confirm'
-import { isOn, memory } from './format'
+import { isOn } from './format'
 import { onScreen } from './phone'
 import { toast } from './toast'
 import { progress, reporter, result } from './transfer'
@@ -202,10 +202,9 @@ export async function remove(vm) {
     toast.error(`Could not delete ${name}: ${e.message}`, { name })
     return
   }
-  const files = disks.map((d) => `${d.name} (${memory(d.used)})`).join('\n')
   if (!(await confirmDialog({
     title: `Delete ${name}?`,
-    message: `${files ? `This also deletes, with all snapshots:\n${files}` : 'It has no disk of its own.'}\n\nISO files are kept.`,
+    message: disks.length ? 'Its disks and snapshots will be deleted.' : 'It has no disk of its own.',
     confirmText: 'Delete',
     danger: true,
   }))) return
