@@ -1,12 +1,15 @@
+// Only one runs at a time, so its name is not needed.
+const noun = (job) => (job.kind === 'export' ? 'Export' : 'Import')
+
 export function progress(job) {
   const percent = job.total ? Math.floor((job.done / job.total) * 100) : 0
-  return `${job.kind === 'export' ? 'Exporting' : 'Importing'} ${job.name}… ${percent}%`
+  return `${noun(job)}ing… ${percent}%`
 }
 
 export function result(job) {
-  if (job.canceled) return { kind: 'info', text: `${job.kind === 'export' ? 'Export' : 'Import'} of ${job.name} canceled` }
-  if (job.error) return { kind: 'error', text: `Could not ${job.kind} ${job.name}: ${job.error}` }
-  return { kind: 'success', text: job.kind === 'export' ? `${job.name} exported to data/exports` : `${job.name} imported` }
+  if (job.canceled) return { kind: 'info', text: `${noun(job)} canceled` }
+  if (job.error) return { kind: 'error', text: `${noun(job)} failed: ${job.error}` }
+  return { kind: 'success', text: `${noun(job)}ed` }
 }
 
 // Tells once about each job that ends. The one that had ended before the page was opened is

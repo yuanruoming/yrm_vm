@@ -22,13 +22,13 @@ let jobToast = 0
 let report = () => {}
 const newReporter = () => reporter((job) => {
   const { kind, text } = result(job)
-  toast[kind](text, { name: job.name, replace: jobToast, duration: kind === 'error' ? 10000 : undefined })
+  toast[kind](text, { replace: jobToast, duration: kind === 'error' ? 10000 : undefined })
   jobToast = 0
 })
 function showJob(job) {
   if (job?.running) {
     if (jobToast) toast.update(jobToast, progress(job))
-    else jobToast = toast.progress(progress(job), { name: job.name, action: { label: 'Cancel', fn: cancelJob } })
+    else jobToast = toast.progress(progress(job), { action: { label: 'Cancel', fn: cancelJob } })
   }
   report(job)
   if (jobToast && !job?.running) endJob() // the panel was restarted and knows nothing of it
@@ -173,7 +173,7 @@ export async function exportVm(vm) {
   try {
     await apiFetch(`/api/vms/${vm.id}/export`, { method: 'POST' })
   } catch (e) {
-    toast.error(`Could not export ${vm.name}: ${e.message}`, { name: vm.name, duration: 10000 })
+    toast.error(`Export failed: ${e.message}`, { duration: 10000 })
   }
 }
 

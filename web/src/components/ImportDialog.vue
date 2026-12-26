@@ -73,7 +73,7 @@ async function submit() {
         <input v-model="search" class="text-in" placeholder="Search…" aria-label="Search" autocomplete="off" spellcheck="false" @keydown.enter.prevent />
         <div class="im-list">
           <button v-for="f in shown" :key="f.name" type="button" class="im-row" :disabled="busy" @click="pick(f)"><Icon name="archive" :size="15" /><span>{{ f.name }}</span><em>{{ memory(f.size) }}</em></button>
-          <p v-if="files && !shown.length">{{ files.length ? 'Nothing found' : 'The folder data/exports is empty' }}</p>
+          <p v-if="files && !shown.length">{{ files.length ? 'Nothing found' : 'No exports yet' }}</p>
         </div>
       </template>
       <template v-else>

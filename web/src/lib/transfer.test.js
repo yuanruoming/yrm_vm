@@ -3,12 +3,12 @@ import { test } from 'node:test'
 import { progress, reporter, result } from './transfer.js'
 
 test('progress and result', () => {
-  assert.equal(progress({ kind: 'export', name: 'a', done: 1, total: 3 }), 'Exporting a… 33%')
-  assert.equal(progress({ kind: 'import', name: 'a', done: 0, total: 0 }), 'Importing a… 0%')
+  assert.equal(progress({ kind: 'export', name: 'a', done: 1, total: 3 }), 'Exporting… 33%')
+  assert.equal(progress({ kind: 'import', name: 'a', done: 0, total: 0 }), 'Importing… 0%')
   const job = { kind: 'export', name: 'a', error: '', canceled: false }
-  assert.deepEqual(result(job), { kind: 'success', text: 'a exported to data/exports' })
-  assert.equal(result({ ...job, error: 'full' }).text, 'Could not export a: full')
-  assert.equal(result({ ...job, canceled: true }).kind, 'info')
+  assert.deepEqual(result(job), { kind: 'success', text: 'Exported' })
+  assert.equal(result({ ...job, error: 'full' }).text, 'Export failed: full')
+  assert.equal(result({ ...job, canceled: true }).text, 'Export canceled')
 })
 
 test('each job is reported once', () => {
