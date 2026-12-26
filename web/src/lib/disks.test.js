@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { asked, GB, newRow, problem, removed, rowOf } from './disks.js'
+import { asked, folderName, GB, newRow, problem, removed, rowOf } from './disks.js'
 
 const folders = [{ path: '/a', free: 10 * GB, available: true }]
 const old = { path: '/a/x.qcow2', folder: '/a', size: 20 * GB + 12345 }
@@ -18,6 +18,11 @@ test('sizes and free space', () => {
   assert.equal(problem([row(25), newRow('/a', 5)], folders), '')
   assert.equal(problem([row(25), newRow('/a', 6)], folders), 'Only 10 GB free in /a')
   assert.equal(problem([newRow('/a', 0.5)], folders), 'Disk: 1 GB at least')
+})
+
+test('a folder has to be chosen', () => {
+  assert.equal(problem([newRow('', 5)], folders), 'Choose a folder for the new disk')
+  assert.deepEqual(['/var/lib/libvirt/images', '/data/vm'].map(folderName), ['Default', '/data/vm'])
 })
 
 test('a disk whose file is missing has no size and keeps it', () => {

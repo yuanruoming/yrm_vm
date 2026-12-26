@@ -24,6 +24,7 @@ type Config struct {
 	Delete    []string `json:"delete,omitempty"` // paths of disks to delete
 	ISO       string   `json:"iso"`              // name in the folder, KeepISO or ""
 	ISOName   string   `json:"isoName"`
+	Network   *string  `json:"network"`   // as in Spec, or KeepNetwork; nil: leave it as it is
 	Autostart bool     `json:"autostart"` // starts with the host
 }
 
@@ -197,6 +198,8 @@ func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, err
 		return c, "", err
 	}
 	c.CPUs, c.Memory = x.CPUs, x.Memory<<10
+	network := networkOf(desc)
+	c.Network = &network
 	if file := isoPath(desc); file != "" {
 		c.ISO, c.ISOName = KeepISO, path.Base(file)
 		if path.Dir(file) == h.isoDir {
@@ -243,6 +246,16 @@ func (h *Host) Edit(id string, want Config) error {
 			file = o.ISOs[i].path
 		}
 		if desc, err = setISO(desc, file); err != nil {
+			return err
+		}
+	}
+	if n := want.Network; n != nil && *n != *now.Network {
+		if name, ok := strings.CutPrefix(*n, "network:"); ok {
+			if err := startNetwork(l, name); err != nil {
+				return fmt.Errorf("network %s: %w", name, err)
+			}
+		}
+		if desc, err = setNetwork(desc, *n); err != nil {
 			return err
 		}
 	}
@@ -345,6 +358,14 @@ func setAutostart(l *libvirt.Libvirt, d libvirt.Domain, desc string, on bool) er
 func (c Config) check(now Config, o Options) error {
 	if err := checkSize(c.CPUs, c.Memory, o); err != nil {
 		return err
+	}
+	if c.Network != nil && *c.Network != *now.Network {
+		if *now.Network == KeepNetwork {
+			return Invalid("its network cannot be changed here")
+		}
+		if err := checkNetwork(*c.Network, o); err != nil {
+			return err
+		}
 	}
 	switch {
 	case c.ISO != "" && c.ISO != now.ISO && !slices.ContainsFunc(o.ISOs, func(i ISO) bool { return i.Name == c.ISO }):

@@ -80,9 +80,12 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 // answer sends the result of something that was asked of libvirt.
 func (s *Server) answer(w http.ResponseWriter, what string, result any, err error) {
 	var invalid virt.Invalid
+	var blocked virt.Blocked
 	switch {
 	case errors.Is(err, virt.ErrNotFound), errors.Is(err, virt.ErrAction):
 		writeError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &blocked):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "folder": blocked.Folder, "command": blocked.Command})
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case err != nil:
@@ -102,6 +105,11 @@ func (s *Server) handleOptions(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleFolders(w http.ResponseWriter, _ *http.Request) {
 	list, err := s.host.Folders()
 	s.answer(w, "folders", map[string]any{"folders": list}, err)
+}
+
+func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
+	list, err := s.host.Browse(r.URL.Query().Get("path"))
+	s.answer(w, "browse", map[string]any{"folders": list}, err)
 }
 
 func (s *Server) folderHandler(what string, do func(dir string) error) http.HandlerFunc {

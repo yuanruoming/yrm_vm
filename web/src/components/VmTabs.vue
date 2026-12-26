@@ -1,22 +1,37 @@
 <script setup>
 // The two tabs of New VM and Edit: System is the slot, Storage the list of disks.
 import { computed, nextTick, ref } from 'vue'
-import { GB, newRow } from '../lib/disks'
+import { folderName, newRow } from '../lib/disks'
 import { memory } from '../lib/format'
+import FolderPicker from './FolderPicker.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps({ folders: { type: Array, default: () => [] }, ready: Boolean, height: Number })
 const tab = defineModel('tab', { type: String })
 const rows = defineModel('rows', { type: Array })
+// Reads the folders again.
+const emit = defineEmits(['folders'])
 const MAX = 20
 
 const list = ref(null)
 const usable = computed(() => props.folders.filter((f) => f.available))
 async function add() {
-  const f = usable.value.at(-1)
-  rows.value.push(newRow(f.path, Math.max(1, Math.min(20, Math.floor(f.free / GB)))))
+  rows.value.push(newRow(usable.value.length === 1 ? usable.value[0].path : '', 20))
   await nextTick()
   list.value.scrollTop = list.value.scrollHeight
+}
+
+const ADD = '+'
+const picking = ref(null) // the row a folder is added for
+function choose(row, e) {
+  if (e.target.value !== ADD) return (row.folder = e.target.value)
+  e.target.value = row.folder
+  picking.value = row
+}
+function added(path) {
+  const row = picking.value
+  picking.value = null
+  emit('folders', () => { row.folder = path })
 }
 </script>
 <template>
@@ -32,9 +47,11 @@ async function add() {
     <div v-else ref="list" class="vt-disks">
       <div v-for="(row, i) in rows" :key="row.key" class="vt-disk">
         <span>Disk {{ i + 1 }}</span>
-        <div v-if="row.old" class="vt-path" :class="{ bad: row.old.missing }">{{ row.old.folder }}<small v-if="row.old.missing">{{ folders.some((f) => f.path === row.old.folder && f.available) ? 'File missing' : 'Folder unavailable' }}</small></div>
-        <select v-else v-model="row.folder" class="text-in" :aria-label="`Folder of disk ${i + 1}`">
-          <option v-for="f in usable" :key="f.path" :value="f.path">{{ f.path }} ({{ memory(f.free) }} free)</option>
+        <div v-if="row.old" class="vt-path" :class="{ bad: row.old.missing }">{{ folderName(row.old.folder) }}<small v-if="row.old.missing">{{ folders.some((f) => f.path === row.old.folder && f.available) ? 'File missing' : 'Folder unavailable' }}</small></div>
+        <select v-else :value="row.folder" class="text-in" :aria-label="`Folder of disk ${i + 1}`" @change="choose(row, $event)">
+          <option v-if="!row.folder" value="" disabled>Choose a folder</option>
+          <option v-for="f in usable" :key="f.path" :value="f.path">{{ folderName(f.path) }} ({{ memory(f.free) }} free)</option>
+          <option :value="ADD">Add Folder…</option>
         </select>
         <input v-model.number="row.size" class="text-in" type="number" step="any" :disabled="!!row.old && (row.old.missing || row.old.fixed)" :aria-label="`Size of disk ${i + 1}`" />
         <span>GB</span>
@@ -42,6 +59,7 @@ async function add() {
       </div>
     </div>
   </div>
+  <FolderPicker :open="!!picking" @close="picking = null" @added="added" />
 </template>
 <style scoped>
 .vt-bar { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 34px; }

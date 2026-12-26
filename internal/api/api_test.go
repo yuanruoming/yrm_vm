@@ -78,7 +78,14 @@ func (f *fakeHost) Options() (virt.Options, error) { return virt.Options{CPUs: 4
 
 func (f *fakeHost) Folders() ([]virt.Folder, error) { return []virt.Folder{{Path: "/d"}}, nil }
 
-func (f *fakeHost) AddFolder(dir string) error { return known(dir, "/new") }
+func (f *fakeHost) Browse(dir string) ([]string, error) { return []string{"in " + dir}, nil }
+
+func (f *fakeHost) AddFolder(dir string) error {
+	if dir == "/closed" {
+		return virt.Blocked{Folder: dir, Command: "sudo chmod o+x /closed"}
+	}
+	return known(dir, "/new")
+}
 
 func (f *fakeHost) RemoveFolder(dir string) error { return known(dir, "/old") }
 
@@ -341,6 +348,14 @@ func TestFolders(t *testing.T) {
 	var out struct{ Folders []virt.Folder }
 	if code := c.do("GET", "/api/folders", nil, &out); code != 200 || len(out.Folders) != 1 {
 		t.Errorf("list: %d %v", code, out)
+	}
+	var in struct{ Folders []string }
+	if code := c.do("GET", "/api/browse?path=/a%20b", nil, &in); code != 200 || in.Folders[0] != "in /a b" {
+		t.Errorf("browse: %d %v", code, in)
+	}
+	var closed struct{ Command string }
+	if code := c.do("POST", "/api/folders", map[string]string{"path": "/closed"}, &closed); code != 400 || closed.Command != "sudo chmod o+x /closed" {
+		t.Errorf("closed folder: %d %v", code, closed)
 	}
 	for _, x := range []struct {
 		method, path string

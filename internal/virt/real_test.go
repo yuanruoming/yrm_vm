@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,7 +46,9 @@ func TestReal(t *testing.T) {
 		return exec.Command("qemu-io", "-c", "read -P "+pattern+" 0 64k", file).Run() == nil
 	}
 
-	base := t.TempDir()
+	base, err := os.MkdirTemp("/srv", "real")
+	must(err)
+	defer os.RemoveAll(base)
 	must(os.Chmod(base, 0o755))
 	iso, drive := path.Join(base, "iso"), path.Join(base, "drive")
 	must(os.MkdirAll(iso, 0o755))
@@ -66,6 +70,38 @@ func TestReal(t *testing.T) {
 	}
 	refused(h.AddFolder(iso), "ISOs")
 	refused(h.AddFolder(imagesDir), "already")
+	refused(h.AddFolder("/etc"), "system")
+
+	// Closed to the user the virtual machines run as, with a setgid that must survive
+	must(os.Chown(drive, 1234, 1234))
+	must(os.Chown(vms, 1234, 1234))
+	run("chmod", "2770", drive, vms)
+	command := "sudo chmod o+x " + drive + " " + vms
+	refused(h.AddFolder(vms), command)
+	if list, err := h.Folders(); err != nil || len(list) != 1 {
+		t.Errorf("%+v %v", list, err)
+	}
+	run("sh", "-c", strings.TrimPrefix(command, "sudo "))
+	if got := run("stat", "-c", "%a", vms); got != "2771\n" {
+		t.Error("mode", got)
+	}
+	must(os.WriteFile(path.Join(vms, "a file"), nil, 0o600))
+	must(os.Mkdir(path.Join(vms, "it's <a> & b"), 0o755))
+	names, err := h.Browse(vms)
+	if err != nil || strings.Join(names, "|") != "it's <a> & b" {
+		t.Errorf("browse: %q %v", names, err)
+	}
+	if names, err = h.Browse(path.Join(vms, names[0])); err != nil || len(names) != 0 {
+		t.Errorf("browse: %q %v", names, err)
+	}
+	if names, err = h.Browse("/"); err != nil || !slices.Contains(names, "srv") || slices.Contains(names, "etc") {
+		t.Errorf("browse: %q %v", names, err)
+	}
+	for _, dir := range []string{"/proc", "/srv/../etc", "srv", "/srv/none"} {
+		if _, err := h.Browse(dir); err == nil {
+			t.Error("opened", dir)
+		}
+	}
 	must(h.AddFolder(vms + "/"))
 	defer func() { _ = h.RemoveFolder(vms) }()
 	refused(h.AddFolder(vms), "already")
@@ -88,6 +124,36 @@ func TestReal(t *testing.T) {
 	first, second := path.Join(imagesDir, "real.qcow2"), path.Join(vms, "real-2.qcow2")
 	if got := paths(config().Disks); strings.Join(got, " ") != first+" "+second || !exists(first) || !exists(second) {
 		t.Fatal(got)
+	}
+
+	// Closed again later: the start says what to do
+	run("chmod", "o-x", drive)
+	refused(h.Do(id, "start"), "sudo chmod o+x "+drive)
+	if _, err := h.Create(Spec{Name: "closed", ISO: "x.iso", CPUs: 1, Memory: minMemory, Disks: []Disk{{Folder: vms, Size: gb}}}); err == nil || !strings.Contains(err.Error(), "sudo chmod") || exists(path.Join(vms, "closed.qcow2")) {
+		t.Error("create:", err)
+	}
+	run("chmod", "o+x", drive)
+
+	// Another network and back, with the same card
+	mac := func() string {
+		_, d, err := h.find(id)
+		must(err)
+		l, _ := h.connect()
+		desc, err := l.DomainGetXMLDesc(d, libvirt.DomainXMLInactive)
+		must(err)
+		return regexp.MustCompile(`<mac address='([^']+)'`).FindString(desc)
+	}
+	connect := func(to string) error { c := config(); c.Network = &to; return h.Edit(id, c) }
+	must(connect("bridge:br0"))
+	card := mac()
+	must(connect("bridge:br1"))
+	if got := *config().Network; got != "bridge:br1" || mac() != card || card == "" {
+		t.Error(got, mac(), card)
+	}
+	refused(connect("network:none"), "no longer exists")
+	must(connect(""))
+	if got := *config().Network; got != "" || mac() != "" {
+		t.Error(got, mac())
 	}
 
 	// Snapshot of two disks, then a third, and the first becomes larger
@@ -168,9 +234,10 @@ func TestReal(t *testing.T) {
 		}
 	}
 	check()
-	must(os.Mkdir(vms, 0o755)) // the folder is there, but on the system drive
+	must(os.MkdirAll(vms, 0o755)) // the folder is there, but on the system drive
 	check()
 	mount()
+	run("chmod", "755", drive)
 	run("cp", "-a", keep, vms)
 	must(h.RestoreSnapshot(id, "two disks"))
 

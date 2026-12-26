@@ -138,6 +138,9 @@ func (h *Host) AddFolder(dir string) error {
 	if dir == h.isoDir {
 		return Invalid("this folder is for the ISOs")
 	}
+	if isSystemFolder(dir) {
+		return Invalid("this folder belongs to the system")
+	}
 	h.createMu.Lock()
 	defer h.createMu.Unlock()
 	l, err := h.connect()
@@ -153,6 +156,9 @@ func (h *Host) AddFolder(dir string) error {
 	}
 	h.poolMu.Lock()
 	defer h.poolMu.Unlock()
+	if err := h.checkReach(l, dir); err != nil {
+		return err
+	}
 	total, err := addPool(l, dir, folderPool)
 	if err != nil {
 		return err

@@ -271,17 +271,25 @@ func (s Spec) check(o Options) error {
 		return Invalid("it needs a disk")
 	case len(s.Disks) > maxDisks:
 		return Invalid(fmt.Sprintf("%d disks at most", maxDisks))
-	case strings.HasPrefix(s.Network, "bridge:"):
-		if !bridgeName.MatchString(s.Network) {
-			return Invalid("this is not the name of a bridge")
-		}
-	case s.Network != "" && !slices.ContainsFunc(o.Networks, func(n Network) bool { return n.ID == s.Network }):
-		return Invalid("this network no longer exists")
+	}
+	if err := checkNetwork(s.Network, o); err != nil {
+		return err
 	}
 	if err := checkNew(s.Disks, nil, o.Folders); err != nil {
 		return err
 	}
 	return checkSize(s.CPUs, s.Memory, o)
+}
+
+func checkNetwork(network string, o Options) error {
+	if strings.HasPrefix(network, "bridge:") {
+		if !bridgeName.MatchString(network) {
+			return Invalid("this is not the name of a bridge")
+		}
+	} else if network != "" && !slices.ContainsFunc(o.Networks, func(n Network) bool { return n.ID == network }) {
+		return Invalid("this network no longer exists")
+	}
+	return nil
 }
 
 func checkSize(cpus int, memory int64, o Options) error {
@@ -325,7 +333,7 @@ func (h *Host) Create(s Spec) (id string, err error) {
 			return "", fmt.Errorf("network %s: %w", name, err)
 		}
 	}
-	caps, err := l.ConnectGetCapabilities()
+	caps, err := h.capabilities(l)
 	if err != nil {
 		return "", err
 	}
@@ -346,6 +354,9 @@ func (h *Host) Create(s Spec) (id string, err error) {
 	if err = l.DomainCreate(dom); err != nil {
 		if e := l.DomainUndefineFlags(dom, 0); e != nil {
 			log.Printf("[vm] %s was left behind: %v", s.Name, e)
+		}
+		if blocked, ok := h.explain(l, files, err).(Blocked); ok {
+			return "", blocked
 		}
 		return "", fmt.Errorf("it did not start: %w", err)
 	}
@@ -383,12 +394,6 @@ func (s Spec) domain(files []string, iso string, kvm bool) string {
 	if kvm {
 		kind, cpu = "kvm", "<cpu mode='host-passthrough'/>"
 	}
-	nic := ""
-	if name, ok := strings.CutPrefix(s.Network, "network:"); ok {
-		nic = "<interface type='network'><source network='" + escape(name) + "'/><model type='virtio'/></interface>"
-	} else if name, ok := strings.CutPrefix(s.Network, "bridge:"); ok {
-		nic = "<interface type='bridge'><source bridge='" + escape(name) + "'/><model type='virtio'/></interface>"
-	}
 	disks := ""
 	for i, file := range files {
 		boot := ""
@@ -423,5 +428,5 @@ func (s Spec) domain(files []string, iso string, kvm bool) string {
     <video><model type='vga'>%s</model></video>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
   </devices>
-</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, disks, isoSource(iso), nic, resolution)
+</domain>`, kind, escape(s.Name), s.Memory>>10, s.CPUs, cpu, disks, isoSource(iso), interfaceXML(s.Network), resolution)
 }

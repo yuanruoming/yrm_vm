@@ -97,6 +97,8 @@ useEscape(() => props.open, () => emit('close'))
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  user-select: text;
+  -webkit-user-select: text;
   overflow: hidden;
 }
 .bm-error + .bm-foot { padding-top: 8px; }

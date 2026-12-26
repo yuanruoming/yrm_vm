@@ -7,14 +7,14 @@ import { toast } from '../lib/toast'
 import { appears } from '../lib/vms'
 import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
+import NetworkField from './NetworkField.vue'
 import VmTabs from './VmTabs.vue'
 
 const props = defineProps({ open: Boolean })
 const emit = defineEmits(['close', 'created'])
-const KINDS = { nat: 'NAT', bridge: 'Bridge', isolated: 'Isolated' }
 
 const options = ref(null)
-const form = reactive({ name: '', iso: '', cpus: 2, memory: 2, network: '', bridge: 'br0', rows: [] })
+const form = reactive({ name: '', iso: '', cpus: 2, memory: 2, network: '', rows: [] })
 const tab = ref('system')
 const error = ref('')
 const busy = ref(false)
@@ -27,7 +27,7 @@ async function load() {
     const first = !options.value
     options.value = o
     error.value = o.isoError ? o.isoError.charAt(0).toUpperCase() + o.isoError.slice(1) : ''
-    if (!o.isos.some((i) => i.name === form.iso)) form.iso = o.isos[0]?.name || ''
+    if (!o.isos.some((i) => i.name === form.iso)) form.iso = ''
     if (first) {
       form.cpus = Math.min(2, o.cpus)
       form.memory = o.memory >= 4 * GB ? 2 : 1
@@ -49,6 +49,15 @@ watch(() => props.open, (open) => {
   load()
 })
 
+async function reloadFolders(done) {
+  try {
+    options.value.folders = (await apiFetch('/api/folders')).folders
+    done()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
 const free = computed(() => {
   const o = options.value
   return o ? { memory: `${memory(o.memoryFree)} free`, cpus: `${o.cpus} on the host` } : {}
@@ -69,7 +78,7 @@ async function create() {
   try {
     const { id } = await apiFetch('/api/vms', {
       method: 'POST',
-      body: JSON.stringify({ name, iso: form.iso, cpus: form.cpus, memory: Math.round(form.memory * GB), disks: asked(form.rows), network: form.network === 'bridge' ? `bridge:${form.bridge.trim()}` : form.network }),
+      body: JSON.stringify({ name, iso: form.iso, cpus: form.cpus, memory: Math.round(form.memory * GB), disks: asked(form.rows), network: form.network }),
     })
     await appears(id)
     toast.success(`${name} created`, { name })
@@ -83,13 +92,14 @@ async function create() {
 </script>
 <template>
   <BaseModal :open="open" title="New VM" :width="600" form :error="error" @close="busy || emit('close')" @submit="create">
-    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :folders="options?.folders" :ready="!!options" :height="318">
+    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :folders="options?.folders" :ready="!!options" :height="318" @folders="reloadFolders">
       <label class="field"><span>Name</span><input v-model="form.name" class="text-in" maxlength="50" autocomplete="off" spellcheck="false" required /></label>
       <div class="field">
         <label for="nv-iso">ISO</label>
         <div class="nv-iso">
           <select id="nv-iso" v-model="form.iso" class="text-in" required :disabled="!options?.isos.length">
             <option v-if="!options?.isos.length" value="">{{ options ? 'The iso folder is empty' : '' }}</option>
+            <option v-else value="" disabled>Choose an ISO</option>
             <option v-for="i in options?.isos" :key="i.name" :value="i.name">{{ i.name }} ({{ memory(i.size) }})</option>
           </select>
           <button type="button" class="btn" aria-label="Refresh" :disabled="loading" @click="load"><Icon name="restart" :size="14" /></button>
@@ -99,16 +109,7 @@ async function create() {
         <label class="field"><span>CPUs</span><input v-model.number="form.cpus" class="text-in" type="number" min="1" :max="options?.cpus" step="1" required /><em>{{ free.cpus }}</em></label>
         <label class="field"><span>Memory (GB)</span><input v-model.number="form.memory" class="text-in" type="number" min="0.25" step="0.25" required /><em>{{ free.memory }}</em></label>
       </div>
-      <div class="nv-row">
-        <label class="field"><span>Network</span>
-          <select v-model="form.network" class="text-in">
-            <option v-for="n in options?.networks" :key="n.id" :value="n.id">{{ KINDS[n.kind] }} ({{ n.name }})</option>
-            <option value="bridge">Bridge</option>
-            <option value="">None</option>
-          </select>
-        </label>
-        <label class="field"><span>Bridge name</span><input v-model="form.bridge" class="text-in" maxlength="15" autocomplete="off" spellcheck="false" :disabled="form.network !== 'bridge'" required /></label>
-      </div>
+      <NetworkField v-model="form.network" :networks="options?.networks" />
     </VmTabs>
     <template #footer>
       <button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>

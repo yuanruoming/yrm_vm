@@ -7,6 +7,7 @@ import { memory } from '../lib/format'
 import { toast } from '../lib/toast'
 import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
+import NetworkField from './NetworkField.vue'
 import VmTabs from './VmTabs.vue'
 
 const props = defineProps({ vm: Object }) // null: closed
@@ -14,7 +15,7 @@ const emit = defineEmits(['close'])
 
 const now = ref(null)
 const options = ref(null)
-const empty = () => ({ cpus: '', memory: '', iso: '', autostart: false, rows: [] })
+const empty = () => ({ cpus: '', memory: '', iso: '', network: '', autostart: false, rows: [] })
 const form = reactive(empty())
 const tab = ref('system')
 const error = ref('')
@@ -31,7 +32,7 @@ async function load() {
     error.value = o.isoError ? o.isoError.charAt(0).toUpperCase() + o.isoError.slice(1) : ''
     if (now.value) return
     now.value = c
-    Object.assign(form, { cpus: c.cpus, memory: inGB(c.memory), iso: c.iso, autostart: c.autostart, rows: c.disks.map(rowOf) })
+    Object.assign(form, { cpus: c.cpus, memory: inGB(c.memory), iso: c.iso, network: c.network, autostart: c.autostart, rows: c.disks.map(rowOf) })
   } catch (e) {
     error.value = e.message
   } finally {
@@ -46,6 +47,15 @@ watch(() => props.vm?.id, (id) => {
   error.value = ''
   load()
 })
+
+async function reloadFolders(done) {
+  try {
+    options.value.folders = (await apiFetch('/api/folders')).folders
+    done()
+  } catch (e) {
+    error.value = e.message
+  }
+}
 
 // The current ISO stays in the list when it is elsewhere or was deleted.
 const elsewhere = computed(() => now.value?.iso && !options.value?.isos.some((i) => i.name === now.value.iso))
@@ -71,7 +81,7 @@ async function save() {
   try {
     await apiFetch(`/api/vms/${id}/config`, {
       method: 'PUT',
-      body: JSON.stringify({ cpus: form.cpus, memory: toBytes(form.memory, now.value.memory), disks: asked(form.rows), delete: gone, iso: form.iso, autostart: form.autostart }),
+      body: JSON.stringify({ cpus: form.cpus, memory: toBytes(form.memory, now.value.memory), disks: asked(form.rows), delete: gone, iso: form.iso, network: form.network, autostart: form.autostart }),
     })
     toast.success(`${name} saved`, { name })
     emit('close')
@@ -84,7 +94,7 @@ async function save() {
 </script>
 <template>
   <BaseModal :open="!!vm" :title="`Edit ${vm?.name || ''}`" :width="600" form :error="error" @close="busy || emit('close')" @submit="save">
-    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :folders="options?.folders" :ready="!!now" :height="280">
+    <VmTabs v-model:tab="tab" v-model:rows="form.rows" :folders="options?.folders" :ready="!!now" :height="280" @folders="reloadFolders">
       <div class="field">
         <label for="ev-iso">ISO</label>
         <div class="ev-iso">
@@ -100,6 +110,7 @@ async function save() {
         <label class="field"><span>CPUs</span><input v-model.number="form.cpus" class="text-in" type="number" min="1" :max="options?.cpus" step="1" required :disabled="!now" /><em>{{ options ? `${options.cpus} on the host` : '' }}</em></label>
         <label class="field"><span>Memory (GB)</span><input v-model.number="form.memory" class="text-in" type="number" min="0.12" step="any" required :disabled="!now" /><em>{{ options ? `${memory(options.memoryFree)} free` : '' }}</em></label>
       </div>
+      <NetworkField v-model="form.network" :networks="options?.networks" :current="now?.network" :disabled="!now" />
       <label class="check ev-auto"><input v-model="form.autostart" type="checkbox" :disabled="!now" />Start with the host</label>
     </VmTabs>
     <template #footer>

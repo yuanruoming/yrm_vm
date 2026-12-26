@@ -50,7 +50,8 @@ func TestSetSize(t *testing.T) {
 func TestConfigCheck(t *testing.T) {
 	o := Options{ISOs: []ISO{{Name: "b.iso"}}, CPUs: 4, Memory: 8 * gb, Folders: []Folder{{Path: imagesDir, Free: 10 * gb, Available: true}}}
 	one, two, far := Disk{Path: imagesDir + "/a.qcow2", Folder: imagesDir, Size: 20 * gb}, Disk{Path: imagesDir + "/a-2.qcow2", Folder: imagesDir, Size: 5 * gb}, Disk{Path: "/x/b.img", Folder: "/x", Fixed: true}
-	now := Config{CPUs: 1, Memory: gb, Disks: []Disk{one, two, far}, ISO: "gone.iso"}
+	network := func(n string) *string { return &n }
+	now := Config{CPUs: 1, Memory: gb, Disks: []Disk{one, two, far}, ISO: "gone.iso", Network: network("network:gone")}
 	sized := func(d Disk, size int64) Disk { return Disk{Path: d.Path, Size: size * gb} }
 	fresh := func(size int64) Disk { return Disk{Folder: imagesDir, Size: size * gb} }
 	disks := func(remove []string, list ...Disk) Config {
@@ -76,6 +77,10 @@ func TestConfigCheck(t *testing.T) {
 		"delete one elsewhere":   {disks([]string{far.Path}, one, two), false},
 		"enlarge one elsewhere":  {disks(nil, one, two, sized(far, 5)), false},
 		"someone else's disk":    {disks([]string{"/x/c.img"}, one, two, far), false},
+		"no network":             {Config{CPUs: 1, Memory: gb, Network: network("")}, true},
+		"bridge":                 {Config{CPUs: 1, Memory: gb, Network: network("bridge:br0")}, true},
+		"unknown network":        {Config{CPUs: 1, Memory: gb, Network: network("network:x")}, false},
+		"not a network":          {Config{CPUs: 1, Memory: gb, Network: network(KeepNetwork)}, false},
 		"other file":             {Config{CPUs: 1, Memory: gb, ISO: "../x.iso"}, false},
 		"too many CPUs":          {Config{CPUs: 5, Memory: gb}, false},
 	} {
