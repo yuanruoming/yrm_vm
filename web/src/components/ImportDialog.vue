@@ -48,7 +48,7 @@ function back() {
 }
 const problem = computed(() => {
   if (!found.value) return ''
-  if (found.value.need > found.value.free) return `It needs ${memory(found.value.need)}, only ${memory(found.value.free)} free`
+  if (!found.value.fits) return `It needs ${memory(found.value.need)}, only ${memory(found.value.free)} free (1 GB is kept for the system)`
   if (host.vms.some((vm) => vm.name === name.value.trim())) return 'There already is a virtual machine with this name'
   return ''
 })

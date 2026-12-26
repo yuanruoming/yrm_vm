@@ -233,6 +233,19 @@ func TestRealTransfer(t *testing.T) {
 	h.exports = small
 	refused(h.Export(id), "are free")
 	h.exports = drive
+	run("mount", "-t", "tmpfs", "-o", "size=1200m", "t", imagesDir) // the export fits, but not with 1 GB to spare
+	p, err = h.Inspect(file)
+	if err != nil || p.Fits || p.Need > p.Free {
+		t.Errorf("%+v %v", p, err)
+	}
+	refused(h.Import(file, "copy"), "are free")
+	run("umount", imagesDir)
+	if p, err = h.Inspect(file); err != nil || !p.Fits {
+		t.Errorf("%+v %v", p, err)
+	}
+	if _, err := l.StorageVolLookupByPath(path.Join(imagesDir, "gone.qcow2")); !noVolume(err) {
+		t.Errorf("not recognized: %v", err)
+	}
 	out, err := os.Create(path.Join(small, "full"))
 	must(err)
 	m, vols, err := h.manifest(l, d)

@@ -142,7 +142,7 @@ noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 
 ## Export / Import 的做法
 - 一台虚拟机一个文件 `<名称>_日期.tar`：`vm.json`（配置和快照的定义）、`disk-N.qcow2`、最后是 `sha256.json`。没有最后这个就是不完整。写的时候叫 `.tar.part`，完成才改名，不覆盖旧的。
-- **位置固定**：`data/exports`（用户 2026-12-26 决定，和数据库的 Export 一样，之后自己用 YRM Docker 的 Files 移）。做过「点选文件夹 + 挂载 `/data`」，在提交 `55a1f7e`，用户觉得要多设置、容易混乱，拿掉了。Import 只列出这个文件夹。主硬盘至少留 1 GB。
+- **位置固定**：`data/exports`（用户 2026-12-26 决定，和数据库的 Export 一样，之后自己用 YRM Docker 的 Files 移）。做过「点选文件夹 + 挂载 `/data`」，在提交 `55a1f7e`，用户觉得要多设置、容易混乱，拿掉了。Import 只列出这个文件夹。导出和导入都至少留 1 GB（`fits`）。
 - **面板不碰硬盘文件**，内容经 libvirt 传，所以没有 `libvirt-qemu` 的权限问题。
 - **传输用自己写的 `stream.go`**，不用 go-libvirt 的 `StorageVolDownload / Upload`：它下载完不通知 libvirt 结束，每次在 libvirtd 漏一个打开的文件，偶尔会挂住。`real_stream_test.go` 会检查。
 - **必须分段传（32 MB），每段先整块放进内存**。已验证：上传途中空等数据时连接断开，libvirt 11.3.0 会整个锁死（`virsh` 也没反应，要重启 `libvirtd`）。取消只在两段之间停，绝不直接断线。

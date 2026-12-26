@@ -26,11 +26,30 @@ func TestCheckPortable(t *testing.T) {
 		{"<devices>", "<q:commandline xmlns:q='http://libvirt.org/schemas/domain/qemu/1.0'/><devices>"},
 		{"<devices>", "<devices><disk type='block' device='disk'><driver type='qcow2'/><source dev='/dev/sda'/><target dev='vdb'/></disk>"},
 		{"type='qcow2'", "type='raw'"},
+		{"type='qcow2'/>", "type='raw'/><!-- type='qcow2' -->"},
+		{"<target dev='vda'/>", "<backingStore  type=\"file\"><source file='/x'/></backingStore><target dev='vda'/>"},
 		{"<target dev='vda'/>", "<backingStore type='file'><source file='/x'/></backingStore><target dev='vda'/>"},
 	} {
 		if err := checkPortable(strings.Replace(vmXML, x[0], x[1], 1)); err == nil {
 			t.Error("accepted", x[1])
 		}
+	}
+}
+
+func TestCheckPortableAccepts(t *testing.T) {
+	for _, x := range [][2]string{
+		{"type='qcow2'", `type="qcow2"`},
+		{"<target dev='vda'/>", "<backingStore/><target dev='vda'/>"},
+	} {
+		if err := checkPortable(strings.Replace(vmXML, x[0], x[1], 1)); err != nil {
+			t.Error(x[1], err)
+		}
+	}
+}
+
+func TestFits(t *testing.T) {
+	if fits(gb, 2*gb) != nil || fits(gb, 2*gb-1) == nil {
+		t.Error("1 GB must stay free")
 	}
 }
 

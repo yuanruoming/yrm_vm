@@ -85,7 +85,11 @@ func checkPortable(desc string) error {
 		if isCDROM(block) {
 			continue
 		}
-		if !slices.Contains(files, blockFile(block)) || strings.Contains(block, "<backingStore type") || !strings.Contains(block, "type='qcow2'") {
+		ok, err := ownQcow2(block)
+		if err != nil {
+			return err
+		}
+		if !ok || !slices.Contains(files, blockFile(block)) {
 			return Invalid("it has a disk that is not a file of its own in the format qcow2")
 		}
 	}
@@ -126,6 +130,29 @@ func checkPortable(desc string) error {
 			in = append(in, name)
 		}
 	}
+}
+
+// ownQcow2 tells whether a disk is in the format qcow2 and does not continue in another file.
+// An empty <backingStore/> says that it does not.
+func ownQcow2(block string) (bool, error) {
+	var disk struct {
+		Drivers []struct {
+			Type string `xml:"type,attr"`
+		} `xml:"driver"`
+		Backing []struct {
+			Inside string `xml:",innerxml"`
+			Type   string `xml:"type,attr"`
+		} `xml:"backingStore"`
+	}
+	if err := xml.Unmarshal([]byte(block), &disk); err != nil {
+		return false, err
+	}
+	for _, b := range disk.Backing {
+		if b.Type != "" || strings.TrimSpace(b.Inside) != "" {
+			return false, nil
+		}
+	}
+	return len(disk.Drivers) == 1 && disk.Drivers[0].Type == "qcow2", nil
 }
 
 // withoutISO empties the CD drives: ISOs are not part of an export.

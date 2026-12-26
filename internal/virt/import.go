@@ -28,6 +28,7 @@ type Package struct {
 	Snapshots int     `json:"snapshots"`
 	Need      int64   `json:"need"` // bytes on this host
 	Free      int64   `json:"free"`
+	Fits      bool    `json:"fits"`
 }
 
 const notAnExport = Invalid("this is not an export of a virtual machine")
@@ -119,6 +120,7 @@ func (h *Host) Inspect(file string) (Package, error) {
 		return p, err
 	}
 	p.Free, err = h.imagesFree(l)
+	p.Fits = fits(p.Need, p.Free) == nil
 	return p, err
 }
 
@@ -156,8 +158,8 @@ func (h *Host) Import(file, name string) error {
 		return err
 	}
 	free, err := h.imagesFree(l)
-	if err == nil && m.length() > free {
-		err = Invalid("the host does not have that much free disk space")
+	if err == nil {
+		err = fits(m.length(), free)
 	}
 	if err != nil {
 		_ = f.Close()
@@ -188,6 +190,11 @@ func (h *Host) Import(file, name string) error {
 	return err
 }
 
+func noVolume(err error) bool {
+	var e libvirt.Error
+	return errors.As(err, &e) && e.Code == uint32(libvirt.ErrNoStorageVol)
+}
+
 // dropFiles deletes the disks of an import that failed, also when libvirt was restarted.
 func (h *Host) dropFiles(files []string) {
 	for try := 0; ; try++ {
@@ -196,7 +203,7 @@ func (h *Host) dropFiles(files []string) {
 			files = slices.DeleteFunc(files, func(file string) bool {
 				vol, err := l.StorageVolLookupByPath(file)
 				if err != nil {
-					return libvirt.IsNotFound(err) || strings.Contains(err.Error(), "no storage vol")
+					return noVolume(err)
 				}
 				return l.StorageVolDelete(vol, 0) == nil
 			})

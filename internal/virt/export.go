@@ -154,8 +154,8 @@ func (h *Host) Export(id string) error {
 	}
 	free := freeSpace(folder)
 	_ = folder.Close()
-	if m.length()+spare > free {
-		return Invalid(fmt.Sprintf("it needs %.1f GB and only %.1f GB are free (1 GB is kept for the system)", float64(m.length())/gb, float64(free)/gb))
+	if err := fits(m.length(), free); err != nil {
+		return err
 	}
 	name, out, err := newExport(root, d.Name+"_"+time.Now().Format("2006-01-02"))
 	if err != nil {
@@ -191,8 +191,15 @@ func (h *Host) Export(id string) error {
 
 const (
 	partExt = ".part" // until it is complete
-	spare   = 1 * gb  // the folder is usually on the drive of the system
+	spare   = 1 * gb  // exports and disks are usually on the drive of the system
 )
+
+func fits(need, free int64) error {
+	if need+spare > free {
+		return Invalid(fmt.Sprintf("it needs %.1f GB and only %.1f GB are free (1 GB is kept for the system)", float64(need)/gb, float64(free)/gb))
+	}
+	return nil
+}
 
 // newExport opens a file under a name that is not taken.
 func newExport(root *os.Root, base string) (string, *os.File, error) {
