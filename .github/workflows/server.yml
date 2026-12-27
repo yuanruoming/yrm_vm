@@ -8,6 +8,7 @@ on:
       - 'v*'
     paths-ignore: # not part of the image
       - '**.md'
+      - '**.sh'
       - docker-compose.yml
   workflow_dispatch:
   # Weekly check of the dependencies, also when nothing is pushed.

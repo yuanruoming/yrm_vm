@@ -88,26 +88,26 @@ sudo sh -c 'for f in /docker/yrm_vm/iso/*.iso; do runuser -u libvirt-qemu -- hea
 
 ## 6.（可选）让虚拟机拿到局域网 IP
 
-默认的 NAT 只能让虚拟机上网，其他电脑连不进去。下面加一个网络 `lan`，虚拟机会像一台独立的电脑接在路由器上。不改服务器自己的网络设置，但服务器要**插网线**，Wi-Fi 不行。
+默认的 NAT 只能让虚拟机上网，其他电脑连不进去。`setup-br0.sh` 把服务器的网卡放进网桥 `br0`，虚拟机就像一台独立的电脑接在路由器上，服务器、VPN、NPM 和虚拟机也能互相连到。
 
-先看网卡名（`dev` 后面那个，例如 `enp3s0`）：
-
-```bash
-ip route show default
-```
-
-把下面的 `网卡名` 换掉再执行：
+- 服务器要**插网线**，Wi-Fi 不行。只支持 Debian 用 `/etc/network/interfaces` 设置的网络。
+- 会重启服务器，网络设错会断网，所以在服务器旁边做，不要通过 VPN 做。先把虚拟机关机。
+- 先装好 WireGuard、ufw、libvirt 再运行：它会把这些设置里的网卡名一起换成 `br0`。之后才装的，网卡名直接写 `br0`。
 
 ```bash
-echo "<network><name>lan</name><forward mode='bridge'><interface dev='网卡名'/></forward></network>" > /tmp/lan.xml
-sudo virsh net-define /tmp/lan.xml
-sudo virsh net-start lan
-sudo virsh net-autostart lan
+curl -fLO https://raw.githubusercontent.com/yuanruoming/yrm_vm/main/setup-br0.sh
+sudo bash setup-br0.sh
 ```
 
-新建虚拟机时 Network 选 **`Bridge (lan)`**。
+它先列出要改的东西，输入 `yes` 才动手，备份后重启。重启后 **15 分钟内**确认，否则自动还原：
 
-**限制**：虚拟机和这台服务器互相连不到，但两边都能连局域网里的其他设备，也能上网。
+```bash
+sudo setup-br0 confirm
+```
+
+全部 `OK` 并显示 `Kept` 就完成了，只需要做一次。新建虚拟机时 Network 选 **`Bridge (lan)`**。
+
+想改回去：`sudo setup-br0 rollback`（会重启）。备份在 `/var/backups/setup-br0-*`，里面有 WireGuard 私钥，不要外传。
 
 ## 7.（可选）域名，放进 YRM Docker 的窗口
 
