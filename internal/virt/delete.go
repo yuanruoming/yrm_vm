@@ -10,8 +10,11 @@ import (
 // Delete removes a virtual machine that is off, together with its disks. confirmed holds
 // the paths that were shown before: nothing else is ever deleted.
 func (h *Host) Delete(id string, confirmed []string) error {
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+	done, err := h.change(id)
+	if err != nil {
+		return err
+	}
+	defer done()
 	l, d, err := h.find(id)
 	if err != nil {
 		return err

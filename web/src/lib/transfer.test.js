@@ -13,7 +13,7 @@ test('progress and result', () => {
 
 test('each job is reported once', () => {
   const told = []
-  const see = reporter((job) => told.push(job.id))
+  const see = reporter((job) => told.push(job.id), () => assert.fail())
   see({ id: 3, running: false }) // before the page was opened
   see({ id: 4, running: true })
   see({ id: 4, running: false })
@@ -22,4 +22,20 @@ test('each job is reported once', () => {
   see(null) // the panel was restarted
   see({ id: 1, running: false })
   assert.deepEqual(told, [4, 5, 1])
+})
+
+test('a job that was cut off is reported once, also to a page that is opened later', () => {
+  const told = []
+  let last = 0
+  const open = () => reporter((job) => told.push(job.id), (stopped) => stopped === last || !(last = stopped))
+  const cut = { id: 4, running: false, stopped: 99 }
+  const see = open()
+  see({ id: 4, running: true, stopped: 0 })
+  see(cut) // the panel is back
+  see(cut)
+  assert.deepEqual(told, [4])
+  open()(cut)
+  assert.deepEqual(told, [4])
+  open()({ ...cut, id: 1, stopped: 100 })
+  assert.deepEqual(told, [4, 1])
 })

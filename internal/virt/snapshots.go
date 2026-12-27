@@ -3,7 +3,6 @@ package virt
 import (
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"log"
 	"path"
 	"regexp"
@@ -83,8 +82,11 @@ func (h *Host) CreateSnapshot(id, name string) error {
 	if err := checkSnapshotName(name); err != nil {
 		return err
 	}
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+	done, err := h.change(id)
+	if err != nil {
+		return err
+	}
+	defer done()
 	l, d, err := h.find(id)
 	if err != nil {
 		return err
@@ -184,26 +186,17 @@ func (h *Host) RestoreSnapshot(id, name string) error {
 		if err := h.checkFiles(l, desc); err != nil {
 			return err
 		}
-		const flags = libvirt.DomainXMLInactive | libvirt.DomainXMLSecure
-		before, err := l.DomainGetXMLDesc(d, flags)
+		before, err := l.DomainGetXMLDesc(d, libvirt.DomainXMLInactive|libvirt.DomainXMLSecure)
 		if err != nil {
 			return err
 		}
-		if err := l.DomainRevertToSnapshot(s, 0); err != nil {
-			return err
+		h.restore = &restoring{VM: id, Before: before}
+		h.record(restoreRecord, h.restore)
+		err = l.DomainRevertToSnapshot(s, 0)
+		if e := h.putBack(); err == nil {
+			err = e
 		}
-		now, err := l.DomainGetXMLDesc(d, flags)
-		if err != nil {
-			return err
-		}
-		kept, err := keepDisks(before, now)
-		if err == nil && kept != now {
-			_, err = l.DomainDefineXML(kept)
-		}
-		if err != nil {
-			return fmt.Errorf("it was restored, but without the disks that were added later: %w", err)
-		}
-		return nil
+		return err
 	})
 }
 
@@ -214,9 +207,12 @@ func (h *Host) DeleteSnapshot(id, name string) error {
 	})
 }
 
-func (h *Host) withSnapshot(id, name, done string, do func(*libvirt.Libvirt, libvirt.Domain, libvirt.DomainSnapshot) error) error {
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+func (h *Host) withSnapshot(id, name, result string, do func(*libvirt.Libvirt, libvirt.Domain, libvirt.DomainSnapshot) error) error {
+	done, err := h.change(id)
+	if err != nil {
+		return err
+	}
+	defer done()
 	l, d, err := h.find(id)
 	if err != nil {
 		return err
@@ -239,6 +235,6 @@ func (h *Host) withSnapshot(id, name, done string, do func(*libvirt.Libvirt, lib
 	if err := do(l, d, s); err != nil {
 		return err
 	}
-	log.Printf("[vm] snapshot %q of %s %s", name, d.Name, done)
+	log.Printf("[vm] snapshot %q of %s %s", name, d.Name, result)
 	return nil
 }

@@ -13,16 +13,17 @@ export function result(job) {
 }
 
 // Tells once about each job that ends. The one that had ended before the page was opened is
-// old news.
-export function reporter(tell) {
+// old news, unless the panel was stopped in the middle: then no page could tell. seen
+// remembers across visits which of those were told.
+export function reporter(tell, seen) {
   let told = null
   return (job) => {
     if (!job) told = 0
     else if (job.running) told = job.id - 1
-    else if (told === null) told = job.id
     else if (job.id !== told) {
+      const old = job.stopped ? seen(job.stopped) : told === null
       told = job.id
-      tell(job)
+      if (!old) tell(job)
     }
   }
 }

@@ -17,11 +17,13 @@ import (
 type stream struct {
 	s       *socket.Socket
 	packets chan packet
+	early   []packet // content that arrived before the reply to the call that asked for it
 	quit    chan struct{}
 	serial  int32
 }
 
 type packet struct {
+	kind   uint32 // socket.Reply or socket.Stream
 	serial int32
 	status uint32
 	data   []byte
@@ -52,7 +54,7 @@ func (s *stream) Route(h *socket.Header, data []byte) {
 		return
 	}
 	select {
-	case s.packets <- packet{h.Serial, h.Status, data}:
+	case s.packets <- packet{h.Type, h.Serial, h.Status, data}:
 	case <-s.quit:
 	}
 }
@@ -116,8 +118,14 @@ func putString(b *bytes.Buffer, s string) {
 	b.Write(make([]byte, (4-len(s)%4)%4))
 }
 
-// next waits for the next packet of the current call.
-func (s *stream) next() (packet, error) {
+// next waits for the next packet of the current call. When the host is busy, libvirt can send
+// the first content before the reply.
+func (s *stream) next(kind uint32) (packet, error) {
+	if kind == socket.Stream && len(s.early) > 0 {
+		p := s.early[0]
+		s.early = s.early[1:]
+		return p, nil
+	}
 	timeout := time.NewTimer(streamPatience)
 	defer timeout.Stop()
 	for {
@@ -128,6 +136,10 @@ func (s *stream) next() (packet, error) {
 			}
 			if p.status == socket.StatusError {
 				return p, remoteError(p.data)
+			}
+			if p.kind != kind {
+				s.early = append(s.early, p)
+				continue
 			}
 			return p, nil
 		case <-s.s.Disconnected():
@@ -140,10 +152,11 @@ func (s *stream) next() (packet, error) {
 
 func (s *stream) call(proc uint32, args []byte) ([]byte, error) {
 	s.serial++
+	s.early = nil
 	if err := s.s.SendPacket(s.serial, proc, remoteProgram, args, socket.Call, socket.StatusOK); err != nil {
 		return nil, err
 	}
-	p, err := s.next()
+	p, err := s.next(socket.Reply)
 	return p.data, err
 }
 
@@ -164,7 +177,7 @@ func (s *stream) finish(proc uint32) error {
 		return err
 	}
 	for {
-		if p, err := s.next(); err != nil || p.status == socket.StatusOK {
+		if p, err := s.next(socket.Stream); err != nil || p.status == socket.StatusOK {
 			return err
 		}
 	}
@@ -177,7 +190,7 @@ func (s *stream) download(vol libvirt.StorageVol, at int64, buf []byte) error {
 	}
 	got := 0
 	for {
-		p, err := s.next()
+		p, err := s.next(socket.Stream)
 		if err != nil {
 			return err
 		}

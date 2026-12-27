@@ -216,8 +216,11 @@ func (h *Host) config(l *libvirt.Libvirt, d libvirt.Domain) (Config, string, err
 
 // Edit changes a virtual machine that is off.
 func (h *Host) Edit(id string, want Config) error {
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+	done, err := h.change(id)
+	if err != nil {
+		return err
+	}
+	defer done()
 	l, d, err := h.find(id)
 	if err != nil {
 		return err
@@ -258,6 +261,12 @@ func (h *Host) Edit(id string, want Config) error {
 			return err
 		}
 	}
+	var networks []libvirt.Network
+	if want.Autostart { // looked up before anything is changed: one may be gone
+		if networks, err = findNetworks(l, desc); err != nil {
+			return err
+		}
+	}
 	for _, file := range want.Delete {
 		desc = removeDisk(desc, file)
 	}
@@ -283,8 +292,11 @@ func (h *Host) Edit(id string, want Config) error {
 		_ = deleteFiles(l, files)
 		return err
 	}
-	if err := setAutostart(l, d, desc, want.Autostart); err != nil {
-		return fmt.Errorf("the start with the host could not be changed: %w", err)
+	// The definition is saved. Whatever fails from here on must not hold up the rest: a disk
+	// that is no longer in the definition cannot be deleted later.
+	var failed []error
+	if err := setAutostart(l, d, networks, want.Autostart); err != nil {
+		failed = append(failed, fmt.Errorf("the start with the host could not be changed: %w", err))
 	}
 	for _, disk := range want.Disks {
 		i := indexDisk(now.Disks, disk.Path)
@@ -296,13 +308,12 @@ func (h *Host) Edit(id string, want Config) error {
 			err = l.StorageVolResize(vol, uint64(disk.Size), 0)
 		}
 		if err != nil {
-			return fmt.Errorf("everything was saved except the size of %s: %w", disk.Path, err)
+			failed = append(failed, fmt.Errorf("the size of %s could not be changed: %w", disk.Path, err))
 		}
 	}
-	// Last: whatever went wrong before, no data is gone.
 	gone := slices.DeleteFunc(slices.Clone(want.Delete), func(file string) bool { return now.Disks[indexDisk(now.Disks, file)].Missing })
-	if err := deleteFiles(l, gone); err != nil {
-		return fmt.Errorf("everything was saved, but %w", err)
+	if err := errors.Join(append(failed, deleteFiles(l, gone))...); err != nil {
+		return fmt.Errorf("the rest was saved, but %w", err)
 	}
 	log.Printf("[vm] edited %s", d.Name)
 	return nil
@@ -331,24 +342,35 @@ func networksOf(desc string) ([]string, error) {
 
 // setAutostart makes a virtual machine start with the host, or not. Its networks have to
 // start as well, otherwise it could not. They stay that way: others may use them.
-func setAutostart(l *libvirt.Libvirt, d libvirt.Domain, desc string, on bool) error {
+func setAutostart(l *libvirt.Libvirt, d libvirt.Domain, networks []libvirt.Network, on bool) error {
 	if !on {
 		return l.DomainSetAutostart(d, 0)
 	}
-	networks, err := networksOf(desc)
-	if err != nil {
-		return err
-	}
-	for _, name := range networks {
-		n, err := l.NetworkLookupByName(name)
-		if err == nil {
-			err = l.NetworkSetAutostart(n, 1)
-		}
-		if err != nil {
-			return fmt.Errorf("network %s: %w", name, err)
+	for _, n := range networks {
+		if err := l.NetworkSetAutostart(n, 1); err != nil {
+			return fmt.Errorf("network %s: %w", n.Name, err)
 		}
 	}
 	return l.DomainSetAutostart(d, 1)
+}
+
+func findNetworks(l *libvirt.Libvirt, desc string) ([]libvirt.Network, error) {
+	names, err := networksOf(desc)
+	if err != nil {
+		return nil, err
+	}
+	out := []libvirt.Network{}
+	for _, name := range names {
+		n, err := l.NetworkLookupByName(name)
+		var e libvirt.Error
+		if errors.As(err, &e) && e.Code == uint32(libvirt.ErrNoNetwork) {
+			return nil, Invalid("the network " + name + " no longer exists")
+		} else if err != nil {
+			return nil, fmt.Errorf("network %s: %w", name, err)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 func (c Config) check(now Config, o Options) error {

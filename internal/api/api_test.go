@@ -27,12 +27,26 @@ type fakeHost struct {
 	mu      sync.Mutex
 	state   string
 	down    bool
+	hang    chan struct{} // libvirt does not answer until it is closed
+	busy    bool
 	changed func()
+}
+
+func (f *fakeHost) Changing() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.busy
 }
 
 func (f *fakeHost) Version() (string, error) { return "11.3.0", nil }
 
 func (f *fakeHost) List() ([]virt.VM, error) {
+	f.mu.Lock()
+	hang := f.hang
+	f.mu.Unlock()
+	if hang != nil {
+		<-hang
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down {
@@ -323,6 +337,46 @@ func TestEvents(t *testing.T) {
 	host.mu.Unlock()
 	host.changed()
 	wait(`"error":"cannot reach libvirt"`)
+}
+
+func TestHang(t *testing.T) {
+	defer func(d time.Duration) { patience = d }(patience)
+	patience = 50 * time.Millisecond
+	host := &fakeHost{state: virt.Running}
+	s := &Server{host: host, asking: make(chan struct{}, 1)}
+	set := func(hang chan struct{}, busy bool) {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		host.hang, host.busy = hang, busy
+	}
+	hang := make(chan struct{})
+	set(hang, false)
+	if got := s.state(); got.Error != "libvirt does not answer" || got.VMs == nil {
+		t.Errorf("at the start: %+v", got)
+	}
+	set(nil, false)
+	close(hang)
+	time.Sleep(20 * time.Millisecond)
+	if got := s.state(); got.Error != "" || len(got.VMs) != 1 {
+		t.Errorf("answers: %+v", got)
+	}
+	hang = make(chan struct{})
+	set(hang, true)
+	if got := s.state(); got.Error != "" || len(got.VMs) != 1 {
+		t.Errorf("during a snapshot: %+v", got)
+	}
+	set(hang, false)
+	for range 3 {
+		if got := s.state(); got.Error == "" || got.Job == nil {
+			t.Errorf("hangs: %+v", got)
+		}
+	}
+	set(nil, false)
+	close(hang)
+	time.Sleep(20 * time.Millisecond)
+	if got := s.state(); got.Error != "" {
+		t.Errorf("answers again: %+v", got)
+	}
 }
 
 func TestScreen(t *testing.T) {

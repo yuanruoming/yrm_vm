@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/digitalocean/go-libvirt"
 )
@@ -65,7 +66,8 @@ type Spec struct {
 	Network string `json:"network"` // an ID from the options, "bridge:br0" or ""
 }
 
-// Prepare creates the folder for the ISOs, so that it is there to put files into.
+// Prepare creates the folder for the ISOs, so that it is there to put files into, and
+// finishes what the last run of the panel left.
 func (h *Host) Prepare() {
 	l, err := h.connect()
 	if err == nil && h.isoDir != "" && h.checkISODir() == nil {
@@ -73,6 +75,18 @@ func (h *Host) Prepare() {
 	}
 	if err != nil {
 		log.Printf("[iso] %v", err)
+	}
+	for try := 0; ; try++ {
+		done := h.turn()
+		err := h.settle()
+		done()
+		if err == nil {
+			return
+		}
+		if try == 0 {
+			log.Printf("[vm] not settled yet: %v", err)
+		}
+		time.Sleep(10 * time.Second)
 	}
 }
 
@@ -97,15 +111,16 @@ func (h *Host) pool(l *libvirt.Libvirt, dir, name string) (libvirt.StoragePool, 
 		return libvirt.StoragePool{}, err
 	}
 	var pool libvirt.StoragePool
-	found := false
+	found, taken := false, map[string]bool{}
 	for _, p := range pools {
 		if poolPath(l, p) == dir {
 			pool, found = p, true
 			break
 		}
-		if p.Name == name {
-			name += "_2" // the folder was changed: the old pool is left alone
-		}
+		taken[p.Name] = true
+	}
+	for taken[name] {
+		name += "_2" // the folder was changed: the old pool is left alone
 	}
 	if !found {
 		pool, err = l.StoragePoolDefineXML(fmt.Sprintf(
@@ -309,8 +324,11 @@ func checkSize(cpus int, memory int64, o Options) error {
 // Create makes a virtual machine with empty disks and starts it from the ISO. When it
 // does not start, nothing is left behind.
 func (h *Host) Create(s Spec) (id string, err error) {
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+	done, err := h.change("")
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	o, err := h.Options()
 	if err != nil {
 		return "", err

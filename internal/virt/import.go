@@ -138,10 +138,13 @@ func (h *Host) Import(file, name string) error {
 	if !vmName.MatchString(name) {
 		return errName
 	}
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+	done, err := h.change("")
+	if err != nil {
+		return err
+	}
+	defer done()
 	h.jobMu.Lock()
-	err := h.free()
+	err = h.free()
 	h.jobMu.Unlock()
 	if err != nil {
 		return err
@@ -170,12 +173,19 @@ func (h *Host) Import(file, name string) error {
 	for _, d := range m.Disks {
 		lengths = append(lengths, Disk{Size: d.Len})
 	}
-	files, err := h.createFiles(l, name, lengths, true, "raw")
+	files, err := h.newFiles(l, name, len(lengths), true)
 	if err != nil {
 		_ = f.Close()
 		return err
 	}
-	err = h.begin(Job{Kind: "import", Name: name, File: file, Total: m.length()}, func(w *work) error {
+	job := Job{Kind: "import", Name: name, File: file, Total: m.length(), files: files}
+	h.recordJob(job)
+	if err := h.createFiles(l, files, lengths, "raw"); err != nil {
+		h.dropRecord(jobRecord)
+		_ = f.Close()
+		return err
+	}
+	err = h.begin(job, func(w *work) error {
 		defer f.Close()
 		err := w.importInto(t, m, name, files)
 		if err != nil {
@@ -186,6 +196,7 @@ func (h *Host) Import(file, name string) error {
 	if err != nil {
 		_ = f.Close()
 		_ = deleteFiles(l, files)
+		h.dropRecord(jobRecord)
 	}
 	return err
 }
@@ -197,6 +208,7 @@ func noVolume(err error) bool {
 
 // dropFiles deletes the disks of an import that failed, also when libvirt was restarted.
 func (h *Host) dropFiles(files []string) {
+	files = slices.Clone(files)
 	for try := 0; ; try++ {
 		l, err := h.connect()
 		if err == nil {

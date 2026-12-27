@@ -122,8 +122,11 @@ func (h *Host) manifest(l *libvirt.Libvirt, d libvirt.Domain) (Manifest, []volum
 
 // Export starts to write a virtual machine that is off into a new file.
 func (h *Host) Export(id string) error {
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
+	done, err := h.change(id)
+	if err != nil {
+		return err
+	}
+	defer done()
 	l, d, err := h.find(id)
 	if err != nil {
 		return err
@@ -173,6 +176,9 @@ func (h *Host) Export(id string) error {
 				err = Invalid(name + " was created by someone else meanwhile")
 			} else {
 				err = root.Rename(part, name)
+			}
+			if err == nil {
+				err = syncFolder(root) // or a power failure could bring the old name back
 			}
 		}
 		if err != nil {

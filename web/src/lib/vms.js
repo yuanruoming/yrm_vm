@@ -24,6 +24,10 @@ const newReporter = () => reporter((job) => {
   const { kind, text } = result(job)
   toast[kind](text, { replace: jobToast, duration: kind === 'error' ? 10000 : undefined })
   jobToast = 0
+}, (stopped) => {
+  const old = localStorage.getItem('yrm_vm_stopped_job') === String(stopped)
+  localStorage.setItem('yrm_vm_stopped_job', stopped)
+  return old
 })
 function showJob(job) {
   if (job?.running) {

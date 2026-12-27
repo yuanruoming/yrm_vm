@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/digitalocean/go-libvirt"
@@ -63,7 +64,10 @@ type Host struct {
 	polled map[string]int32 // running machines that were asked to report their memory
 
 	poolMu   sync.Mutex
-	createMu sync.Mutex // also while deleting
+	createMu sync.Mutex // held while something is changed, see change
+	changing atomic.Bool
+	cut      *startedJob // what the last run of the panel did not finish, until it is settled
+	restore  *restoring
 
 	startMu sync.RWMutex // held for writing while an export begins: nothing starts meanwhile
 	jobMu   sync.Mutex
@@ -77,7 +81,9 @@ type Host struct {
 // New returns a host. isoDir is the folder on the host with the ISOs, exports the
 // one for exports as this panel sees it. changed is called whenever a virtual machine starts, stops, and so on.
 func New(socket, isoDir, exports string, changed func()) *Host {
-	return &Host{socket: socket, isoDir: isoDir, exports: exports, changed: changed, last: map[string]sample{}, boots: map[string]int{}, polled: map[string]int32{}, pictures: map[string]picture{}}
+	h := &Host{socket: socket, isoDir: isoDir, exports: exports, changed: changed, last: map[string]sample{}, boots: map[string]int{}, polled: map[string]int32{}, pictures: map[string]picture{}}
+	h.recall()
+	return h
 }
 
 func (h *Host) dialer() *dialers.Local {

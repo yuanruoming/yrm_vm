@@ -28,7 +28,48 @@ type state struct {
 	Job     *virt.Job `json:"job"` // the last export or import
 }
 
+// patience is how long libvirt may take for the list.
+var patience = 10 * time.Second
+
+// state never waits longer than that: when libvirt hangs, the page has to say so.
 func (s *Server) state() state {
+	late := time.After(patience)
+	select {
+	case s.asking <- struct{}{}:
+	case <-late:
+		return s.noAnswer()
+	}
+	answer := make(chan state, 1)
+	go func() {
+		out := s.ask()
+		s.lastMu.Lock()
+		s.last = out
+		s.lastMu.Unlock()
+		<-s.asking
+		answer <- out
+	}()
+	select {
+	case out := <-answer:
+		return out
+	case <-late:
+		return s.noAnswer()
+	}
+}
+
+func (s *Server) noAnswer() state {
+	s.lastMu.Lock()
+	defer s.lastMu.Unlock()
+	out := s.last
+	if out.VMs == nil {
+		out.VMs = []virt.VM{}
+	}
+	if !s.host.Changing() {
+		out.Error = "libvirt does not answer"
+	}
+	return out
+}
+
+func (s *Server) ask() state {
 	out := state{VMs: []virt.VM{}, Job: s.host.Job()}
 	list, err := s.host.List()
 	if err == nil {

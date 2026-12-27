@@ -24,6 +24,9 @@ type Job struct {
 	Running  bool   `json:"running"`
 	Canceled bool   `json:"canceled"`
 	Error    string `json:"error"`
+	Stopped  int64  `json:"stopped"` // when it began, if the panel was stopped before its end
+
+	files []string // the disks an import makes
 }
 
 var errCanceled = errors.New("canceled")
@@ -71,6 +74,7 @@ func (h *Host) begin(j Job, run func(*work) error) error {
 		j.ID = h.job.ID
 	}
 	j.ID++
+	h.recordJob(j)
 	j.Running = true
 	h.job, h.work = &j, w
 	log.Printf("[%s] %s started: %s", j.Kind, j.Name, j.File)
@@ -78,6 +82,9 @@ func (h *Host) begin(j Job, run func(*work) error) error {
 	go func() {
 		err := run(w)
 		s.close()
+		if !errors.Is(err, errStopped) { // that is told after the start
+			h.dropRecord(jobRecord)
+		}
 		h.jobMu.Lock()
 		h.job.Done, h.job.Running = min(w.done.Load(), h.job.Total), false
 		if errors.Is(err, errCanceled) {
@@ -151,7 +158,7 @@ func (h *Host) Close() {
 	if w == nil {
 		return
 	}
-	w.fail(errors.New("the panel was restarted"))
+	w.fail(errStopped)
 	select {
 	case <-w.finished:
 	case <-time.After(6 * time.Second):

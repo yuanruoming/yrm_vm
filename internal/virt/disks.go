@@ -140,18 +140,16 @@ func diskName(vm string, taken func(string) bool) string {
 
 // createDisks makes empty disk files and returns their paths. When one fails, none is left.
 func (h *Host) createDisks(l *libvirt.Libvirt, vm string, disks []Disk, first bool) ([]string, error) {
-	return h.createFiles(l, vm, disks, first, "qcow2")
+	files, err := h.newFiles(l, vm, len(disks), first)
+	if err != nil {
+		return nil, err
+	}
+	return files, h.createFiles(l, files, disks, "qcow2")
 }
 
-// createFiles also makes raw ones: with exactly the given size, to be filled by an import.
-func (h *Host) createFiles(l *libvirt.Libvirt, vm string, disks []Disk, first bool, format string) (files []string, err error) {
-	defer func() {
-		if err != nil {
-			deleteFiles(l, files)
-			files = nil
-		}
-	}()
-	if len(disks) == 0 {
+// newFiles finds free paths for n disks, with or without the first one of a virtual machine.
+func (h *Host) newFiles(l *libvirt.Libvirt, vm string, n int, first bool) ([]string, error) {
+	if n == 0 {
 		return nil, nil
 	}
 	pool, err := h.pool(l, imagesDir, "default")
@@ -162,27 +160,42 @@ func (h *Host) createFiles(l *libvirt.Libvirt, vm string, disks []Disk, first bo
 	if err != nil {
 		return nil, err
 	}
-	taken := []string{}
+	files, taken := []string{}, []string{}
 	for _, v := range vols {
 		taken = append(taken, v.Name)
 	}
-	for i, d := range disks {
+	for i := range n {
 		file := vm + ".qcow2"
 		if i > 0 || !first {
 			file = diskName(vm, func(name string) bool { return slices.Contains(taken, name) })
 		} else if slices.Contains(taken, file) {
-			return files, Invalid("a disk called " + file + " is left from before. Choose another name")
+			return nil, Invalid("a disk called " + file + " is left from before. Choose another name")
 		}
 		taken = append(taken, file)
-		vol, err := l.StorageVolCreateXML(pool, fmt.Sprintf(
-			`<volume><name>%s</name><capacity>%d</capacity><allocation>0</allocation><target><format type='%s'/></target></volume>`,
-			escape(file), d.Size, format), 0)
-		if err != nil {
-			return files, fmt.Errorf("the disk could not be created: %w", err)
-		}
-		files = append(files, vol.Key)
+		files = append(files, path.Join(imagesDir, file))
 	}
 	return files, nil
+}
+
+// createFiles also makes raw ones: with exactly the given size, to be filled by an import.
+func (h *Host) createFiles(l *libvirt.Libvirt, files []string, disks []Disk, format string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	pool, err := h.pool(l, imagesDir, "default")
+	if err != nil {
+		return err
+	}
+	for i, d := range disks {
+		_, err := l.StorageVolCreateXML(pool, fmt.Sprintf(
+			`<volume><name>%s</name><capacity>%d</capacity><allocation>0</allocation><target><format type='%s'/></target></volume>`,
+			escape(path.Base(files[i])), d.Size, format), 0)
+		if err != nil {
+			_ = deleteFiles(l, files[:i])
+			return fmt.Errorf("the disk could not be created: %w", err)
+		}
+	}
+	return nil
 }
 
 func deleteFiles(l *libvirt.Libvirt, files []string) error {

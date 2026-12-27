@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,7 @@ import (
 type Host interface {
 	Version() (string, error)
 	List() ([]virt.VM, error)
+	Changing() bool
 	Do(id, action string) error
 	Screen(id string) (net.Conn, error)
 	Picture(id string) ([]byte, error)
@@ -56,13 +58,17 @@ type Server struct {
 	hub   *hub
 	wake  chan struct{}
 	done  chan struct{}
+
+	asking chan struct{} // holds one while libvirt is asked for the list
+	lastMu sync.Mutex
+	last   state
 }
 
 // New builds the server. connect gets a function to call when a virtual machine changed.
 func New(store *db.Store, authMgr *auth.Manager, webDist fs.FS, connect func(changed func()) Host) *Server {
 	s := &Server{
 		store: store, auth: authMgr, webFS: webDist, hub: newHub(),
-		wake: make(chan struct{}, 1), done: make(chan struct{}),
+		wake: make(chan struct{}, 1), done: make(chan struct{}), asking: make(chan struct{}, 1),
 	}
 	s.host = connect(s.refresh)
 
