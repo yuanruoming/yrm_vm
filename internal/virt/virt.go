@@ -37,7 +37,8 @@ type VM struct {
 	ID         string  `json:"id"`
 	Name       string  `json:"name"`
 	State      string  `json:"state"`
-	Boots      int     `json:"boots"` // restarts seen so far: tells that a restart really happened
+	DiskFull   bool    `json:"diskFull"` // paused because the host has no space left
+	Boots      int     `json:"boots"`    // restarts seen so far: tells that a restart really happened
 	CPUs       int     `json:"cpus"`
 	Load       float64 `json:"load"`   // percent of its own CPUs
 	Memory     int64   `json:"memory"` // bytes, like all sizes
@@ -174,6 +175,7 @@ func (h *Host) List() ([]VM, error) {
 		on := vm.State != Off && vm.State != Crashed
 		st := stats[id]
 		vm.Disk, vm.DiskUsed = st.disk, st.diskUsed
+		vm.DiskFull = vm.State == Paused && st.diskFull
 		if on {
 			vm.MemoryUsed = min(st.memoryUsed, vm.Memory)
 			h.reportMemory(l, d, id)

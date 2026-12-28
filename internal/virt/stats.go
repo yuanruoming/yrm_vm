@@ -31,6 +31,7 @@ type sample struct {
 type usage struct {
 	counters
 	memoryUsed, disk, diskUsed int64
+	diskFull                   bool
 }
 
 // memoryPeriod is how often, in seconds, a virtual machine reports its memory.
@@ -43,7 +44,7 @@ func (h *Host) stats(l *libvirt.Libvirt, doms []libvirt.Domain) map[string]usage
 		return out
 	}
 	records, err := l.ConnectGetAllDomainStats(doms,
-		uint32(libvirt.DomainStatsBalloon|libvirt.DomainStatsInterface|libvirt.DomainStatsBlock),
+		uint32(libvirt.DomainStatsState|libvirt.DomainStatsBalloon|libvirt.DomainStatsInterface|libvirt.DomainStatsBlock),
 		uint32(libvirt.ConnectGetAllDomainsStatsNowait))
 	if err != nil {
 		log.Printf("[libvirt] no usage: %v", err)
@@ -59,6 +60,7 @@ func readStats(params []libvirt.TypedParam) usage {
 	var u usage
 	number := map[string]uint64{}
 	text := map[string]string{}
+	state := map[string]int32{}
 	for _, p := range params {
 		switch v := p.Value.I.(type) {
 		case uint64:
@@ -72,6 +74,8 @@ func readStats(params []libvirt.TypedParam) usage {
 			}
 		case string:
 			text[p.Field] = v
+		case int32:
+			state[p.Field] = v
 		}
 	}
 	for field, file := range text {
@@ -83,6 +87,9 @@ func readStats(params []libvirt.TypedParam) usage {
 		// Not "allocation": while it runs that is the highest place written since the start.
 		u.diskUsed += int64(number[disk+".physical"])
 	}
+	// QEMU stops a virtual machine at a failed write only when there is no space left on
+	// the host. All other errors go to the system in it.
+	u.diskFull = state["state.state"] == int32(libvirt.DomainPaused) && state["state.reason"] == int32(libvirt.DomainPausedIoerror)
 	// "usable" counts the cache as free, older systems only report "unused".
 	total, free := number["balloon.available"], number["balloon.usable"]
 	if free == 0 {

@@ -160,11 +160,13 @@ noVNC 1.7 在 HTTP 下会在控制台警告需要 HTTPS，但能用。
 - 还原到一半面板停掉，libvirt 会自己做完，但后来加的硬盘不会接回去，所以下次启动时接（`putBack`）。libvirt 还原时，查询那台虚拟机会一直等到做完，不用另外判断。
 - 所有会改东西的操作都用 `change()` 排队，它会先收尾。
 - **Edit 存了定义之后，后面的步骤失败也要继续做完**：硬盘已经不在定义里，这次不删文件，以后面板就看不到它了。自动启动要用的网络在改之前先查。
+- **服务器硬盘满了**：QEMU 只有在写不进去（没空间）时才会自己暂停虚拟机，其他错误交给里面的系统。所以暂停原因是 IO 错误就显示 `Server disk full`；清出空间后按 Resume 继续（用真的 libvirt 测过）。
 - **libvirt 没反应**：列表最多等 10 秒，然后显示 `libvirt does not answer`。面板自己正在做快照时不显示，因为那时 libvirt 本来就不回答。
-- 已知不修：`virsh managedsave` 过的虚拟机，Edit 存了但启动后还是旧设置（Debian 默认不会产生）；另一个页面同时按 Start，快照可能在开机状态下建立；服务器硬盘满了，虚拟机只显示 Paused，不说原因（没实测）。
-- 测试：`real_unfinished_test.go`，在临时的 Debian 里跑（要装 `kmod`、`e2fsprogs`，没有 `/dev/kvm` 就 `modprobe kvm_amd`）。
+- 已知不修：`virsh managedsave` 过的虚拟机，Edit 存了但启动后还是旧设置（Debian 默认不会产生）；另一个页面同时按 Start，快照可能在开机状态下建立。
+- 测试：`real_unfinished_test.go`、`real_full_test.go`，在临时的 Debian 里跑（要装 `kmod`、`e2fsprogs`，没有 `/dev/kvm` 就 `modprobe kvm_amd`，再 `chown root:kvm /dev/kvm; chmod 660 /dev/kvm`，不然虚拟机开不起来）。
 
 ## 1.0 之后的版本
+- `main` 上未发布（通过后打 `v1.1.3`）：服务器硬盘满了会说明；在别的标签页重新登录后操作都报 `Invalid csrf token`；操作没有结果时提示条会出现 `undefined`；每周扫描也查 `:1` 镜像。
 - v1.1.2（2026-12-28）：上面「面板中途被关掉」的几项、满载时导出失败、`ISO_DIR` 换过两次位置后读不到 ISO、代理的网页被当成操作成功（`lib/api.js`：回应不是 JSON 一律当成没有连上，所以接口成功时必须回 JSON）。
 - v1.1.1（2026-12-26）：刚开机时忽略关机请求会自动再请求（用真的 Debian 13 重现并测过）；提示和删除确认框的文字缩短；背景的光居中。
 - v1.1.0（2026-12-26）：多硬盘、Export / Import。

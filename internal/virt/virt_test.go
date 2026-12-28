@@ -60,6 +60,18 @@ func TestReadStats(t *testing.T) {
 	text := func(field, v string) libvirt.TypedParam {
 		return libvirt.TypedParam{Field: field, Value: *libvirt.NewTypedParamValueString(v)}
 	}
+	state := func(state libvirt.DomainState, reason libvirt.DomainPausedReason) []libvirt.TypedParam {
+		return []libvirt.TypedParam{
+			{Field: "state.state", Value: *libvirt.NewTypedParamValueInt(int32(state))},
+			{Field: "state.reason", Value: *libvirt.NewTypedParamValueInt(int32(reason))},
+		}
+	}
+	if !readStats(state(libvirt.DomainPaused, libvirt.DomainPausedIoerror)).diskFull {
+		t.Error("a full disk is not noticed")
+	}
+	if readStats(state(libvirt.DomainPaused, libvirt.DomainPausedUser)).diskFull || readStats(state(libvirt.DomainRunning, 5)).diskFull {
+		t.Error("the disk is not full")
+	}
 	got := readStats([]libvirt.TypedParam{
 		num("balloon.available", 1000), num("balloon.usable", 600), num("balloon.unused", 100),
 		num("net.0.rx.bytes", 7), num("net.0.tx.bytes", 3), num("net.1.rx.bytes", 1),

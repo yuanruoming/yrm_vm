@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import RFB from '@novnc/novnc'
 import { roomForBars } from '../lib/bars'
 import { useEscape } from '../lib/escape'
-import { isOn, STATES } from '../lib/format'
+import { isOn, stateText } from '../lib/format'
 import { isPhone } from '../lib/phone'
 import { toast } from '../lib/toast'
 import { MODIFIERS, normalize, problem, typeText } from '../lib/typing'
@@ -181,7 +181,7 @@ const menu = computed(() => vm.value ? [
     <header class="sv-head">
       <button class="icon-btn" aria-label="Back" @click="emit('close')"><Icon name="back" :size="18" /></button>
       <span class="sv-name">{{ vm?.name }}</span>
-      <span v-if="vm" class="pill" :class="vm.state"><i></i>{{ STATES[vm.state] }}</span>
+      <span v-if="vm" class="pill" :class="vm.state"><i></i>{{ stateText(vm) }}</span>
       <span class="sv-space"></span>
       <div v-if="!isPhone" class="seg">
         <button :class="{ on: fit }" @click="fit = true">Fit</button>

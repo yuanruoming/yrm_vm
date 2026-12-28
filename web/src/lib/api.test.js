@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { apiFetch } from './api.js'
+import { apiFetch, getCsrfToken, setCsrfToken } from './api.js'
 
 const answer = (body, init) => { globalThis.fetch = async () => new Response(body, init) }
 
@@ -21,4 +21,25 @@ test('errors keep their message, status and data', async () => {
   await assert.rejects(apiFetch('/api/a'), (e) => e.status === 502 && e.message === 'Request failed (502)' && !e.data.exists)
   answer('{"id":1}')
   assert.deepEqual(await apiFetch('/api/a'), { id: 1 })
+})
+
+test('goes on after signing in again in another tab', async () => {
+  let token = 'new'
+  const sent = []
+  globalThis.fetch = async (path, { headers }) => {
+    sent.push(path)
+    if (path === '/api/bootstrap') return new Response(JSON.stringify(token ? { authenticated: true, csrfToken: token } : { authenticated: false }))
+    return headers['X-CSRF-Token'] === 'new' ? new Response('{"ok":true}') : new Response('{"error":"invalid csrf token"}\n', { status: 403 })
+  }
+  setCsrfToken('old')
+  assert.deepEqual(await apiFetch('/api/a', { method: 'POST', body: '{}' }), { ok: true })
+  assert.equal(getCsrfToken(), 'new')
+  assert.deepEqual(sent.splice(0), ['/api/a', '/api/bootstrap', '/api/a'])
+  token = 'wrong' // asked once more, not forever
+  setCsrfToken('old')
+  await assert.rejects(apiFetch('/api/a', { method: 'POST' }), (e) => e.status === 403)
+  assert.equal(sent.splice(0).length, 3)
+  token = ''
+  await assert.rejects(apiFetch('/api/a', { method: 'POST' }), (e) => e.status === 403)
+  assert.equal(sent.length, 2)
 })

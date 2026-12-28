@@ -14,7 +14,7 @@ export function getCsrfToken() {
   return csrfToken
 }
 
-export async function apiFetch(path, options = {}) {
+async function send(path, options) {
   const method = (options.method || 'GET').toUpperCase()
   const headers = { ...(options.headers || {}) }
 
@@ -31,6 +31,19 @@ export async function apiFetch(path, options = {}) {
   try {
     data = JSON.parse(text)
   } catch { /* cut off, or a page of the proxy instead of our answer */ }
+  return { res, data }
+}
+
+export async function apiFetch(path, options = {}) {
+  let { res, data } = await send(path, options)
+  if (res.status === 403 && data?.error === 'invalid csrf token') {
+    // Signed in again in another tab: the cookie is new, the token of this tab is not.
+    const boot = (await send('/api/bootstrap', {})).data
+    if (boot?.authenticated) {
+      setCsrfToken(boot.csrfToken)
+      ;({ res, data } = await send(path, options))
+    }
+  }
   if (res.status === 401 && onUnauthorized && !path.startsWith('/api/auth/')) {
     onUnauthorized()
   }

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { isOn, memory, rate, STATES, usage } from '../lib/format'
+import { isOn, memory, rate, stateText, usage } from '../lib/format'
 import { openContextMenu } from '../lib/menu'
 import { onScreen } from '../lib/phone'
 import { exportVm, host, isExported, mainAction, moreActions, remove, run } from '../lib/vms'
@@ -63,7 +63,7 @@ const mainItem = computed(() => ({ ...main.value, disabled: busy.value, action: 
     <header class="vm-head">
       <span class="vm-screen" :class="{ on }" @click="on && emit('open')"><img v-if="picture" :src="picture" alt="" /><Icon v-else name="window" :size="20" /></span>
       <span class="vm-name">{{ vm.name }}</span>
-      <span class="pill" :class="vm.state"><i></i>{{ STATES[vm.state] }}</span>
+      <span class="pill" :class="vm.state"><i></i>{{ stateText(vm) }}</span>
       <div class="vm-actions">
         <button class="btn primary" :disabled="!on" @click="emit('open')"><Icon name="window" :size="13" />Connect</button>
         <button class="btn main" :class="[main.cls, { busy }]" :disabled="busy" @click="run(vm, main.action)"><Icon :name="main.icon" :size="12" />{{ main.label }}</button>

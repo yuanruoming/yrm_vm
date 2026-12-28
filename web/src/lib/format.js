@@ -23,6 +23,7 @@ export function dateTime(date) {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
-export const STATES = { running: 'Running', paused: 'Paused', stopping: 'Shutting down', off: 'Off', crashed: 'Crashed' }
+const STATES = { running: 'Running', paused: 'Paused', stopping: 'Shutting down', off: 'Off', crashed: 'Crashed' }
+export const stateText = (vm) => (vm.diskFull ? 'Server disk full' : STATES[vm.state])
 
 export const isOn = (vm) => ['running', 'paused', 'stopping'].includes(vm?.state)

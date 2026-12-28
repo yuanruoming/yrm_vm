@@ -109,13 +109,13 @@ watch(onScreen, (on) => {
 })
 
 const ACTIONS = {
-  start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running' },
-  'start-iso': { doing: 'Starting', done: 'started from the ISO', failed: 'start', until: (vm) => vm.state === 'running' },
-  resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running' },
+  start: { doing: 'Starting', done: 'started', failed: 'start', until: (vm) => vm.state === 'running', ignored: 'did not start' },
+  'start-iso': { doing: 'Starting', done: 'started from the ISO', failed: 'start', until: (vm) => vm.state === 'running', ignored: 'did not start' },
+  resume: { doing: 'Resuming', done: 'resumed', failed: 'resume', until: (vm) => vm.state === 'running', ignored: 'is still paused' },
   shutdown: { doing: 'Shutting down', done: 'is off', failed: 'shut down', until: (vm) => !isOn(vm), force: 'off', ignored: 'is still on', repeat: true },
   restart: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, force: 'reset', ignored: 'did not restart' },
-  reset: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots },
-  off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm) },
+  reset: { doing: 'Restarting', done: 'restarted', failed: 'restart', until: (vm, before) => vm.boots > before.boots, ignored: 'did not restart' },
+  off: { doing: 'Turning off', done: 'is off', failed: 'turn off', until: (vm) => !isOn(vm), ignored: 'is still on' },
 }
 const FORCED = {
   off: { title: 'Force shutdown?', message: (name) => `"${name}" stops at once, like pulling the plug. Unsaved work in it is lost.`, confirmText: 'Force Shutdown' },
