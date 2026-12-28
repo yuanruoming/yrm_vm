@@ -27,21 +27,21 @@ export async function apiFetch(path, options = {}) {
 
   const res = await fetch(path, { ...options, method, headers })
   const text = await res.text()
-  let data = {}
+  let data
   try {
-    data = text ? JSON.parse(text) : {}
-  } catch {
-    data = { error: text }
-  }
+    data = JSON.parse(text)
+  } catch { /* cut off, or a page of the proxy instead of our answer */ }
   if (res.status === 401 && onUnauthorized && !path.startsWith('/api/auth/')) {
     onUnauthorized()
   }
   if (!res.ok) {
-    const msg = data.error || `Request failed (${res.status})`
+    const msg = data?.error || `Request failed (${res.status})`
     const err = new Error(msg.charAt(0).toUpperCase() + msg.slice(1))
     err.status = res.status
-    err.data = data
+    err.data = data || {}
     throw err
   }
+  // No status, like a lost connection.
+  if (data === undefined) throw new Error('No valid answer from the server')
   return data
 }
